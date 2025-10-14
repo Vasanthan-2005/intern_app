@@ -22,3 +22,4 @@ class BluetoothHelper {
         await Permission.locationWhenInUse.isGranted;
   }
 }
+//Function optimised for the proper bluetooth connectivity
