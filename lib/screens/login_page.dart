@@ -20,28 +20,48 @@ class _LoginPageState extends State<LoginPage> {
 
   bool _loading = false;
 
+  @override
+  void initState() {
+    super.initState();
+
+    // 🔥 Warm up the backend silently when the page loads
+    Future.microtask(() async {
+      print("🌞 Warming up backend...");
+      await AuthService.instance.testBackendConnection();
+      print("🌞 Backend warm-up complete ✅");
+    });
+  }
+
   Future<void> _onLogin() async {
-    if (!_formKey.currentState!.validate()) return;
+    print("🟢 _onLogin() called");
+
+    if (!_formKey.currentState!.validate()) {
+      print("❌ Form invalid");
+      return;
+    }
 
     setState(() => _loading = true);
+
     try {
+      print("🕐 Attempting login...");
       final msg = await AuthService.instance.login(
         email: emailController.text.trim(),
         password: passwordController.text.trim(),
       );
 
-      if (!mounted) return;
+      print("✅ Login success: $msg");
 
+      if (!mounted) return;
       CustomSnackbar.show(
         context,
-        msg, // "Login successful"
+        msg,
         backgroundColor: Colors.green,
         textColor: Colors.white,
       );
 
-      // ✅ Navigate to Home after login success
       Navigator.pushNamedAndRemoveUntil(context, '/bluetooth', (_) => false);
     } on AuthException catch (e) {
+      print("❌ AuthException: ${e.message}");
       if (!mounted) return;
       CustomSnackbar.show(
         context,
@@ -49,16 +69,19 @@ class _LoginPageState extends State<LoginPage> {
         backgroundColor: Colors.red,
         textColor: Colors.white,
       );
-    } catch (e) {
+    } catch (e, stack) {
+      print("❌ Unexpected error: $e");
+      print("📜 Stack trace: $stack");
       if (!mounted) return;
       CustomSnackbar.show(
         context,
-        "Unexpected error. Please try again.",
+        "Unexpected error: $e",
         backgroundColor: Colors.red,
         textColor: Colors.white,
       );
     } finally {
       if (mounted) setState(() => _loading = false);
+      print("🏁 Login flow complete");
     }
   }
 
@@ -83,7 +106,7 @@ class _LoginPageState extends State<LoginPage> {
               children: [
                 const SizedBox(height: 40),
 
-                // ✅ Logo / Image
+                // 🖼️ Logo / Image
                 Center(
                   child: Image.asset(
                     'assets/images/login.png',
@@ -93,7 +116,7 @@ class _LoginPageState extends State<LoginPage> {
                 ),
                 const SizedBox(height: 32),
 
-                // ✅ Title
+                // 🧩 Title
                 const Text(
                   "Login",
                   textAlign: TextAlign.center,
@@ -104,7 +127,7 @@ class _LoginPageState extends State<LoginPage> {
                 ),
                 const SizedBox(height: 24),
 
-                // ✅ Email field
+                // 📧 Email field
                 CustomTextField(
                   hintText: "Enter your email",
                   controller: emailController,
@@ -114,24 +137,24 @@ class _LoginPageState extends State<LoginPage> {
                 ),
                 const SizedBox(height: 16),
 
-                // ✅ Password field
+                // 🔒 Password field
                 CustomPasswordField(
                   controller: passwordController,
                   validator: Validators.password,
                   textInputAction: TextInputAction.done,
                   onFieldSubmitted: (_) =>
-                  !_loading ? _onLogin() : null, // Press enter to login
+                      !_loading ? _onLogin() : null,
                 ),
                 const SizedBox(height: 24),
 
-                // ✅ Login button
+                // 🚀 Login button
                 CustomButton(
                   text: _loading ? "Logging in..." : "Login",
                   onPressed: _loading ? null : _onLogin,
                 ),
                 const SizedBox(height: 16),
 
-                // ✅ Signup button
+                // 📝 Signup button
                 CustomButton(
                   text: "Signup",
                   backgroundColor: Colors.grey[300],
