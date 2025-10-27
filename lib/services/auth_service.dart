@@ -13,26 +13,33 @@ class AuthService {
   AuthService._();
   static final instance = AuthService._();
 
-  static const String baseUrl = "http://192.168.86.8:8080";
+  static const String baseUrl = "https://ringapp-backend-go.onrender.com";
 
   String? _accessToken;
   String? _refreshToken;
 
-  // Save tokens (in memory only for now)
+  // ----------------------
+  // TOKEN MANAGEMENT
+  // ----------------------
   Future<void> _saveTokens(String access, String refresh) async {
     _accessToken = access;
     _refreshToken = refresh;
+
+    // TODO: Save tokens securely later using flutter_secure_storage
+    // Example:
+    // final storage = FlutterSecureStorage();
+    // await storage.write(key: "access_token", value: access);
+    // await storage.write(key: "refresh_token", value: refresh);
   }
 
-  // Load tokens (no persistence for now)
   Future<void> loadTokens() async {
-    // TODO: Implement persistence later (e.g., SharedPreferences, Hive, SecureStorage)
+    // TODO: Implement reading from secure storage if needed
   }
 
   // ----------------------
   // REGISTER
   // ----------------------
-  Future<String> register({
+  Future<Map<String, dynamic>> register({
     required String firstName,
     required String lastName,
     required String email,
@@ -58,10 +65,10 @@ class AuthService {
     final data = _parse(response);
 
     if (response.statusCode == 200 || response.statusCode == 201) {
-      return data["message"] ?? "Registered successfully. Check your email.";
+      return data;
     }
 
-    _handleError(response, data, fallback: "Failed to register");
+    throw _handleError(response, data, fallback: "Failed to register");
   }
 
   // ----------------------
@@ -73,6 +80,8 @@ class AuthService {
   }) async {
     final url = Uri.parse("$baseUrl/auth/login");
 
+    print("🌐 Sending login request to: $url");
+
     final response = await http.post(
       url,
       headers: {"Content-Type": "application/json"},
@@ -82,14 +91,51 @@ class AuthService {
       }),
     );
 
+    print("📡 Status: ${response.statusCode}");
+    print("📦 Response Body: ${response.body}");
+
     final data = _parse(response);
 
     if (response.statusCode == 200) {
-      await _saveTokens(data["access_token"], data["refresh_token"]);
-      return "Login successful";
+      final access = data["access_token"] ?? data["token"];
+      final refresh = data["refresh_token"] ?? data["refreshToken"];
+
+      if (access == null || access.isEmpty) {
+        throw AuthException("Missing access token in response");
+      }
+
+      await _saveTokens(access, refresh ?? "");
+      print("✅ Tokens saved successfully");
+
+      return data["message"] ?? "Login successful";
     }
 
-    _handleError(response, data, fallback: "Login failed");
+    // ❗ Always throw after handling errors
+    throw _handleError(response, data, fallback: "Login failed");
+  }
+
+  // ----------------------
+  // STORE USER DETAILS
+  // ----------------------
+  Future<String> storeUserData(Map<String, dynamic> data) async {
+    final url = Uri.parse("$baseUrl/auth/store-user-data");
+
+    final response = await http.post(
+      url,
+      headers: {
+        "Content-Type": "application/json",
+        if (_accessToken != null) "Authorization": "Bearer $_accessToken",
+      },
+      body: jsonEncode(data),
+    );
+
+    final resData = _parse(response);
+
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return resData["message"] ?? "User details saved successfully.";
+    }
+
+    throw _handleError(response, resData, fallback: "Failed to save details");
   }
 
   // ----------------------
@@ -104,7 +150,7 @@ class AuthService {
       url,
       headers: {
         "Content-Type": "application/json",
-        "Authorization": "Bearer $_accessToken"
+        "Authorization": "Bearer $_accessToken",
       },
     );
 
@@ -114,7 +160,7 @@ class AuthService {
       return data;
     }
 
-    _handleError(response, data, fallback: "Failed to fetch user");
+    throw _handleError(response, data, fallback: "Failed to fetch user");
   }
 
   // ----------------------
@@ -130,7 +176,7 @@ class AuthService {
       return data["message"] ?? "Email verified successfully.";
     }
 
-    _handleError(response, data, fallback: "Email verification failed");
+    throw _handleError(response, data, fallback: "Email verification failed");
   }
 
   // ----------------------
@@ -151,7 +197,7 @@ class AuthService {
       return data["message"] ?? "Verification email resent";
     }
 
-    _handleError(response, data, fallback: "Failed to resend verification");
+    throw _handleError(response, data, fallback: "Failed to resend verification");
   }
 
   // ----------------------
@@ -160,6 +206,7 @@ class AuthService {
   Future<void> logout() async {
     _accessToken = null;
     _refreshToken = null;
+    // TODO: Also clear from secure storage if implemented
   }
 
   // ----------------------
@@ -168,16 +215,21 @@ class AuthService {
   Map<String, dynamic> _parse(http.Response response) {
     try {
       return jsonDecode(response.body) as Map<String, dynamic>;
-    } catch (_) {
-      return {};
+    } catch (e) {
+      print("❌ JSON parse error: ${response.body}");
+      throw AuthException("Invalid server response");
     }
   }
 
-  Never _handleError(http.Response response, Map<String, dynamic> data,
-      {String fallback = "Something went wrong"}) {
+  Never _handleError(
+    http.Response response,
+    Map<String, dynamic> data, {
+    String fallback = "Something went wrong",
+  }) {
     final msg = data["error"] ??
         data["message"] ??
         "HTTP ${response.statusCode}: $fallback";
+
     throw AuthException(msg);
   }
 }
