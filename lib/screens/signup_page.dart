@@ -28,8 +28,7 @@ class _SignupPageState extends State<SignupPage> {
     setState(() => _loading = true);
 
     try {
-      // ✅ Register the user and get full response data
-      final data = await AuthService.instance.register(
+      final msg = await AuthService.instance.register(
         firstName: firstNameController.text.trim(),
         lastName: lastNameController.text.trim(),
         email: emailController.text.trim(),
@@ -40,35 +39,21 @@ class _SignupPageState extends State<SignupPage> {
 
       if (!mounted) return;
 
-      final userId = data["user_id"];
-      final message = data["message"] ??
-          "Registered successfully. Please verify your email.";
-
-      // ✅ Success message
       CustomSnackbar.show(
         context,
-        "$message",
+        "$msg. Please check your inbox and verify your email before logging in.",
         backgroundColor: Colors.green,
       );
 
-      // ✅ After short delay, navigate to details page
       await Future.delayed(const Duration(seconds: 2));
       if (mounted) {
-        Navigator.pushNamedAndRemoveUntil(
-          context,
-          '/details',
-          (_) => false,
-          arguments: {
-            "user_id": userId,
-            "email": emailController.text.trim(),
-          },
-        );
+        Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
       }
     } catch (e) {
       if (!mounted) return;
       CustomSnackbar.show(
         context,
-        e.toString().replaceAll('AuthException:', '').trim(),
+        e.toString(),
         backgroundColor: Colors.red,
       );
     } finally {

@@ -20,48 +20,35 @@ class _LoginPageState extends State<LoginPage> {
 
   bool _loading = false;
 
-  @override
-  void initState() {
-    super.initState();
-
-    // 🔥 Warm up the backend silently when the page loads
-    Future.microtask(() async {
-      print("🌞 Warming up backend...");
-      await AuthService.instance.testBackendConnection();
-      print("🌞 Backend warm-up complete ✅");
-    });
-  }
-
   Future<void> _onLogin() async {
-    print("🟢 _onLogin() called");
-
-    if (!_formKey.currentState!.validate()) {
-      print("❌ Form invalid");
-      return;
-    }
+    if (!_formKey.currentState!.validate()) return;
 
     setState(() => _loading = true);
 
     try {
-      print("🕐 Attempting login...");
-      final msg = await AuthService.instance.login(
+      // Expecting AuthService.login to return a Map, like:
+      // { "message": "Login successful", "token": "...", ... }
+      final Map<String, dynamic> msg = await AuthService.instance.login(
         email: emailController.text.trim(),
         password: passwordController.text.trim(),
       );
 
-      print("✅ Login success: $msg");
-
       if (!mounted) return;
+
+      // ✅ Extract message safely from Map
+      final String message = msg['message']?.toString() ?? 'Login successful';
+
       CustomSnackbar.show(
         context,
-        msg,
+        message,
         backgroundColor: Colors.green,
         textColor: Colors.white,
       );
 
+      // ✅ Navigate to Home after login success
       Navigator.pushNamedAndRemoveUntil(context, '/bluetooth', (_) => false);
+
     } on AuthException catch (e) {
-      print("❌ AuthException: ${e.message}");
       if (!mounted) return;
       CustomSnackbar.show(
         context,
@@ -69,19 +56,16 @@ class _LoginPageState extends State<LoginPage> {
         backgroundColor: Colors.red,
         textColor: Colors.white,
       );
-    } catch (e, stack) {
-      print("❌ Unexpected error: $e");
-      print("📜 Stack trace: $stack");
+    } catch (e) {
       if (!mounted) return;
       CustomSnackbar.show(
         context,
-        "Unexpected error: $e",
+        "Unexpected error. Please try again.",
         backgroundColor: Colors.red,
         textColor: Colors.white,
       );
     } finally {
       if (mounted) setState(() => _loading = false);
-      print("🏁 Login flow complete");
     }
   }
 
@@ -106,7 +90,7 @@ class _LoginPageState extends State<LoginPage> {
               children: [
                 const SizedBox(height: 40),
 
-                // 🖼️ Logo / Image
+                // ✅ Logo / Image
                 Center(
                   child: Image.asset(
                     'assets/images/login.png',
@@ -116,7 +100,7 @@ class _LoginPageState extends State<LoginPage> {
                 ),
                 const SizedBox(height: 32),
 
-                // 🧩 Title
+                // ✅ Title
                 const Text(
                   "Login",
                   textAlign: TextAlign.center,
@@ -127,7 +111,7 @@ class _LoginPageState extends State<LoginPage> {
                 ),
                 const SizedBox(height: 24),
 
-                // 📧 Email field
+                // ✅ Email field
                 CustomTextField(
                   hintText: "Enter your email",
                   controller: emailController,
@@ -137,24 +121,24 @@ class _LoginPageState extends State<LoginPage> {
                 ),
                 const SizedBox(height: 16),
 
-                // 🔒 Password field
+                // ✅ Password field
                 CustomPasswordField(
                   controller: passwordController,
                   validator: Validators.password,
                   textInputAction: TextInputAction.done,
                   onFieldSubmitted: (_) =>
-                      !_loading ? _onLogin() : null,
+                      !_loading ? _onLogin() : null, // Press enter to login
                 ),
                 const SizedBox(height: 24),
 
-                // 🚀 Login button
+                // ✅ Login button
                 CustomButton(
                   text: _loading ? "Logging in..." : "Login",
                   onPressed: _loading ? null : _onLogin,
                 ),
                 const SizedBox(height: 16),
 
-                // 📝 Signup button
+                // ✅ Signup button
                 CustomButton(
                   text: "Signup",
                   backgroundColor: Colors.grey[300],
