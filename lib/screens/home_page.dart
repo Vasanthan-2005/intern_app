@@ -20,7 +20,7 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _loadUser();
-    // ✅ Use RingService to connect
+    // connect to ring (heart rate + steps + sleep + battery handled in RingService)
     RingService.instance.connectToDevice(widget.device);
   }
 
@@ -109,10 +109,38 @@ class _HomePageState extends State<HomePage> {
           children: [
             Image.asset("assets/images/ring_logo.png", height: 32),
             const SizedBox(width: 8),
-            // Hardcode device name for now
-            const Text(
-              "Depixel Ring",
-              style: TextStyle(color: Colors.black, fontSize: 16),
+            // Show device name from RingService (fallback to discovered device name or ID)
+            ValueListenableBuilder<String>(
+              valueListenable: RingService.instance.deviceName,
+              builder: (context, name, _) {
+                final bool nameIsValid =
+                    name.isNotEmpty && name != "Unknown Device";
+                String fallback = "";
+
+                // Try common fallbacks from BluetoothDevice:
+                // prefer `widget.device.name` if available, otherwise use device id string.
+                try {
+                  // Many flutter BLE libs expose .name or .id — attempt both safely.
+                  final deviceNameFromDevice =
+                  (widget.device.name != null && widget.device.name!.isNotEmpty)
+                      ? widget.device.name!
+                      : widget.device.id.toString();
+                  fallback = deviceNameFromDevice;
+                } catch (_) {
+                  fallback = widget.device.id.toString();
+                }
+
+                final displayName = nameIsValid ? name : (fallback.isNotEmpty ? fallback : "Depixel Ring");
+
+                return Text(
+                  displayName,
+                  style: const TextStyle(
+                    color: Colors.black,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                );
+              },
             ),
           ],
         ),
@@ -162,21 +190,23 @@ class _HomePageState extends State<HomePage> {
 
             const SizedBox(height: 16),
 
-            // Hardcode status for now
-            const Text(
-              "Status: Connected ✅",
-              style: TextStyle(color: Colors.grey),
+            // Live status from RingService
+            ValueListenableBuilder<String>(
+              valueListenable: RingService.instance.statusMessage,
+              builder: (_, status, __) => Text(
+                "Status: ${status ?? 'Disconnected'}",
+                style: const TextStyle(color: Colors.grey),
+              ),
             ),
 
             const SizedBox(height: 24),
 
-            /// Activity Section
+            /// Activity Section (Heart Rate + Steps)
             _sectionTitle("Activity"),
             Row(
               children: [
                 Expanded(
-                  // ✅ Heart rate from RingService
-                  child: ValueListenableBuilder(
+                  child: ValueListenableBuilder<int>(
                     valueListenable: RingService.instance.heartRate,
                     builder: (_, bpm, __) => _infoCard(
                       "Heart Rate",
@@ -188,7 +218,14 @@ class _HomePageState extends State<HomePage> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: _infoCard("Steps", "1200", isLarge: true), // hardcoded
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: RingService.instance.steps,
+                    builder: (_, s, __) => _infoCard(
+                      "Steps",
+                      "$s",
+                      isLarge: true,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -197,13 +234,28 @@ class _HomePageState extends State<HomePage> {
 
             /// Sleep Section
             _sectionTitle("Sleep"),
-            _infoCard("Sleep Score", "85", isLarge: true), // hardcoded
+            ValueListenableBuilder<int>(
+              valueListenable: RingService.instance.sleepScore,
+              builder: (_, score, __) => _infoCard(
+                "Sleep Score",
+                "$score",
+                isLarge: true,
+              ),
+            ),
 
             const SizedBox(height: 24),
 
-            /// Ring Section
+            /// Ring Section (Battery)
             _sectionTitle("Ring"),
-            _infoCard("Battery", "75", suffix: "%", isLarge: true), // hardcoded
+            ValueListenableBuilder<int>(
+              valueListenable: RingService.instance.battery,
+              builder: (_, batt, __) => _infoCard(
+                "Battery",
+                "$batt",
+                suffix: "%",
+                isLarge: true,
+              ),
+            ),
 
             const SizedBox(height: 32),
 

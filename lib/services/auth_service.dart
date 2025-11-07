@@ -15,7 +15,7 @@ class AuthService {
   static final instance = AuthService._();
 
   // Base URL for your backend
-  static const String baseUrl = "http://192.168.86.2:8081";
+  static const String baseUrl = "http://192.168.86.7:8081";
 
   // Configurable timeout used for network calls (30s default)
   static const Duration defaultTimeout = Duration(seconds: 30);
