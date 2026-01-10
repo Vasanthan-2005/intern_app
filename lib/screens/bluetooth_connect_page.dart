@@ -1,3 +1,4 @@
+import 'dart:async'; // Added for Timer
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
@@ -5,7 +6,8 @@ import '../widgets/custom_button.dart';
 import '../widgets/custom_snackbar.dart';
 import '../services/bluetooth_helper.dart';
 import '../config/devices.dart'; // ✅ import whitelist
-import '../widgets/ripple_animation.dart';
+import '../widgets/radar_animation.dart';
+import '../services/auth_service.dart';
 
 class BluetoothConnectPage extends StatefulWidget {
   const BluetoothConnectPage({super.key});
@@ -16,11 +18,110 @@ class BluetoothConnectPage extends StatefulWidget {
 
 class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
   bool _scanning = false;
-  bool _scanCompleted = false; // ✅ track scan cycle
+  bool _showStillScanningMessage = false; // To show "Still scanning..."
   final List<ScanResult> _devicesList = [];
+  bool _checkingProfile = true;
+  bool _profileComplete = false;
+  Timer? _scanningTimer; // Timer for the 10s check
+
+  @override
+  void initState() {
+    super.initState();
+    _checkProfileCompletion();
+  }
+
+  @override
+  void dispose() {
+    _scanningTimer?.cancel();
+    // Stop scanning when leaving the page to prevent background resource usage
+    if (_scanning) {
+      FlutterBluePlus.stopScan();
+    }
+    super.dispose();
+  }
+
+  Future<void> _checkProfileCompletion() async {
+    try {
+      final isComplete = await AuthService.instance.isProfileComplete();
+      if (mounted) {
+        setState(() {
+          _profileComplete = isComplete;
+          _checkingProfile = false;
+        });
+
+        if (!isComplete) {
+          // Profile is not complete, redirect to Details page
+          try {
+            final userData = await AuthService.instance.me();
+            if (!mounted) return;
+            final userId = userData['user_id'] ?? userData['id'];
+            final verificationToken =
+                userData['verification_token'] ?? userData['token'];
+
+            Navigator.pushNamedAndRemoveUntil(
+              context,
+              '/details',
+              (_) => false,
+              arguments: userId != null && verificationToken != null
+                  ? {
+                      'user_id': userId,
+                      'verification_token': verificationToken,
+                    }
+                  : null,
+            );
+          } catch (_) {
+            if (mounted) {
+              Navigator.pushNamedAndRemoveUntil(
+                  context, '/login', (_) => false);
+            }
+          }
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _checkingProfile = false;
+          _profileComplete = false;
+        });
+        Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
+      }
+    }
+  }
+
+  Future<void> _toggleScan() async {
+    if (_scanning) {
+      await _stopScan();
+    } else {
+      await _startScan();
+    }
+  }
+
+  Future<void> _stopScan() async {
+    try {
+      await FlutterBluePlus.stopScan();
+      _scanningTimer?.cancel();
+      if (mounted) {
+        setState(() {
+          _scanning = false;
+          _showStillScanningMessage = false;
+        });
+      }
+    } catch (e) {
+      debugPrint("Error stopping scan: $e");
+    }
+  }
 
   /// Start scanning
   Future<void> _startScan() async {
+    if (!_profileComplete) {
+      CustomSnackbar.show(
+        context,
+        "Please complete your profile first",
+        backgroundColor: Colors.red,
+        textColor: Colors.white,
+      );
+      return;
+    }
     bool granted = await BluetoothHelper.requestPermissions();
     if (!granted) {
       CustomSnackbar.show(context, "Bluetooth permissions not granted",
@@ -37,17 +138,25 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
 
     setState(() {
       _scanning = true;
-      _scanCompleted = false; // reset when starting new scan
+      _showStillScanningMessage = false;
       _devicesList.clear();
     });
 
-    FlutterBluePlus.startScan(timeout: const Duration(seconds: 5));
+    // Start scanning without timeout (continuous)
+    // Note: Some Android devices might stop scanning after 30 mins, but for this use case
+    // "indefinitely" usually means until user stops or a reasonable long time.
+    // androidUsesFineLocation: true is default and required for newer Androids
+    await FlutterBluePlus.startScan(
+        timeout: null, androidUsesFineLocation: true);
 
-    // ✅ Wait 5 seconds before deciding to show "No devices found"
-    Future.delayed(const Duration(seconds: 5), () {
-      if (mounted) {
+    // Cancel previous timer if any
+    _scanningTimer?.cancel();
+
+    // Set timer for 10 seconds to show "Still scanning..." message if no devices found
+    _scanningTimer = Timer(const Duration(seconds: 10), () {
+      if (mounted && _scanning && _devicesList.isEmpty) {
         setState(() {
-          _scanCompleted = true; // Now we can show the message if list is empty
+          _showStillScanningMessage = true;
         });
       }
     });
@@ -61,19 +170,31 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
         // ✅ Only allow devices that match our whitelist
         if (advertisedUuids
             .any((uuid) => AllowedDevices.serviceUuids.contains(uuid))) {
+          // Deduplication logic
           if (!_devicesList.any((d) => d.device.id == r.device.id)) {
-            setState(() => _devicesList.add(r));
+            if (mounted) {
+              setState(() {
+                _devicesList.add(r);
+                // If we found a device, we can hide the "Still scanning" message if it was shown
+                // or prevent it from showing if it hasn't popped up yet (though req says show if NO devices found)
+                _showStillScanningMessage = false;
+              });
+            }
           }
         }
       }
     }).onError((e) {
       CustomSnackbar.show(context, "Scan error: $e",
           backgroundColor: Colors.red);
+      _stopScan();
     });
 
     FlutterBluePlus.isScanning.listen((scanning) {
       if (mounted) {
         setState(() => _scanning = scanning);
+        if (!scanning) {
+          _scanningTimer?.cancel();
+        }
       }
     });
   }
@@ -81,7 +202,7 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
   /// Connect to device and go to RootPage (with bottom nav)
   Future<void> _connectToDevice(ScanResult result) async {
     try {
-      FlutterBluePlus.stopScan();
+      await _stopScan(); // Stop scanning before connecting
 
       final displayName = result.advertisementData.localName.isNotEmpty
           ? result.advertisementData.localName
@@ -109,12 +230,26 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_checkingProfile) {
+      return Scaffold(
+        backgroundColor: Theme.of(context).colorScheme.background,
+        body: Center(
+          child: CircularProgressIndicator(
+            color: Theme.of(context).colorScheme.primary,
+          ),
+        ),
+      );
+    }
+
     final size = MediaQuery.of(context).size;
     double radarRadius = size.width * 0.35;
 
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.background,
       appBar: AppBar(
+        leading: BackButton(
+          color: Theme.of(context).textTheme.titleLarge?.color,
+        ),
         title: Text(
           "Connect Device",
           style: Theme.of(context).textTheme.titleLarge,
@@ -125,8 +260,8 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
       ),
       body: Column(
         children: [
-          // ✅ Empty message banner at the top
-          if (_devicesList.isEmpty && _scanCompleted)
+          // ✅ Message banner (No devices found / Still scanning)
+          if (_showStillScanningMessage && _devicesList.isEmpty)
             TweenAnimationBuilder<double>(
               tween: Tween(begin: 0.0, end: 1.0),
               duration: const Duration(milliseconds: 500),
@@ -146,10 +281,15 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.error.withOpacity(0.08),
+                  color: Theme.of(context)
+                      .colorScheme
+                      .surfaceVariant, // Changed to neutral/info color instead of error
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(
-                    color: Theme.of(context).colorScheme.error.withOpacity(0.2),
+                    color: Theme.of(context)
+                        .colorScheme
+                        .onSurfaceVariant
+                        .withOpacity(0.2),
                     width: 1,
                   ),
                 ),
@@ -158,15 +298,17 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
                   children: [
                     Icon(
                       Icons.info_outline,
-                      color: Theme.of(context).colorScheme.error,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                       size: 16,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        "No DePixel devices found. Make sure your ring is nearby and Bluetooth is enabled.",
+                        "No devices found. Still scanning...",
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: Theme.of(context).colorScheme.error,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
                               fontSize: 11,
                             ),
                       ),
@@ -181,9 +323,19 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
             child: Stack(
               alignment: Alignment.center,
               children: [
-                RippleAnimation(
+                RadarAnimation(
                   animate: _scanning,
                   size: size.width * 0.85,
+                  blips: _devicesList.asMap().entries.map((entry) {
+                    int index = entry.key;
+                    double angle = (2 * pi / _devicesList.length) * index;
+                    // Distance from center (0.0 to 1.0) - place devices at ~75% of radius
+                    return RadarBlip(
+                      angle: angle,
+                      distance: 0.75,
+                      color: Theme.of(context).colorScheme.primary,
+                    );
+                  }).toList(),
                   child: Image.asset("assets/images/ring_center.png",
                       width: size.width * 0.85),
                 ),
@@ -296,8 +448,11 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
                   duration: const Duration(milliseconds: 200),
                   child: CustomButton(
                     key: ValueKey(_scanning),
-                    text: _scanning ? "Scanning..." : "Scan Now",
-                    onPressed: _scanning ? null : _startScan,
+                    text: _scanning
+                        ? "Stop Scan"
+                        : "Start Scan", // Changed text logic
+                    onPressed: _toggleScan, // Toggles now
+                    // Optional: Change button style/color when scanning if desired
                   ),
                 ),
               ),

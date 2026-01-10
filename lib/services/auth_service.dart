@@ -17,7 +17,7 @@ class AuthService {
   static final instance = AuthService._();
 
   // Base URL for your backend
-  static const String baseUrl = "http://192.168.29.250:8081";
+  static const String baseUrl = "http://192.168.86.5:8081";
 
   // Configurable timeout used for network calls (30s default)
   static const Duration defaultTimeout = Duration(seconds: 30);
@@ -102,6 +102,27 @@ class AuthService {
         return data;
       }
 
+      // Check for duplicate email/phone errors
+      final msg = data["error"]?.toString().toLowerCase() ??
+          data["message"]?.toString().toLowerCase() ??
+          "";
+
+      if (msg.contains("email") &&
+          (msg.contains("already") ||
+              msg.contains("exists") ||
+              msg.contains("duplicate"))) {
+        throw AuthException(
+            "An account with this email or phone number already exists.");
+      }
+
+      if (msg.contains("phone") &&
+          (msg.contains("already") ||
+              msg.contains("exists") ||
+              msg.contains("duplicate"))) {
+        throw AuthException(
+            "An account with this email or phone number already exists.");
+      }
+
       throw _handleError(response, data, fallback: "Failed to register");
     } on TimeoutException {
       throw AuthException("Request timed out. Please try again.");
@@ -109,7 +130,7 @@ class AuthService {
       rethrow;
     } catch (e) {
       if (debug) print("❌ Register error: $e");
-      throw AuthException("Network or server error: ${e.toString()}");
+      throw AuthException("Something went wrong. Please try again.");
     }
   }
 
@@ -500,6 +521,30 @@ class AuthService {
     } catch (e) {
       if (debug) print("❌ uploadProfilePicture error: $e");
       throw AuthException("Failed to upload profile picture: ${e.toString()}");
+    }
+  }
+
+  // ----------------------
+  // CHECK PROFILE COMPLETION
+  // ----------------------
+  /// Checks if user profile is complete (has all required fields: age, height, weight, gender)
+  Future<bool> isProfileComplete() async {
+    try {
+      final userData = await me();
+      final age = userData['age'];
+      final height = userData['height'];
+      final weight = userData['weight'];
+      final gender = userData['gender'];
+
+      // Profile is complete if all required fields are present and valid
+      return age != null &&
+          height != null &&
+          weight != null &&
+          gender != null &&
+          gender.toString().isNotEmpty;
+    } catch (e) {
+      // If we can't fetch user data, profile is not complete
+      return false;
     }
   }
 

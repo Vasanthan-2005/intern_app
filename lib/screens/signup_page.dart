@@ -51,7 +51,7 @@ class _SignupPageState extends State<SignupPage>
     setState(() => _loading = true);
 
     try {
-      final msg = await AuthService.instance.register(
+      await AuthService.instance.register(
         firstName: firstNameController.text.trim(),
         lastName: lastNameController.text.trim(),
         email: emailController.text.trim(),
@@ -64,24 +64,49 @@ class _SignupPageState extends State<SignupPage>
 
       CustomSnackbar.show(
         context,
-        "$msg. Please check your inbox and verify your email before logging in.",
+        "Registration successful. Please verify your email to login.",
         backgroundColor: Colors.green,
         textColor: Colors.white,
       );
 
       await Future.delayed(const Duration(seconds: 2));
       if (mounted) {
-        Navigator.pushNamedAndRemoveUntil(
-          context,
-          '/login',
-          (_) => false,
-        );
+        Navigator.pushReplacementNamed(context, '/login');
       }
+    } on AuthException catch (e) {
+      if (!mounted) return;
+
+      // Check for duplicate email/phone errors
+      final errorMsg = e.message.toLowerCase();
+      String userFriendlyMsg;
+
+      if (errorMsg.contains("already exists") ||
+          (errorMsg.contains("email") &&
+              (errorMsg.contains("already") ||
+                  errorMsg.contains("exists") ||
+                  errorMsg.contains("duplicate"))) ||
+          (errorMsg.contains("phone") &&
+              (errorMsg.contains("already") ||
+                  errorMsg.contains("exists") ||
+                  errorMsg.contains("duplicate")))) {
+        userFriendlyMsg =
+            "An account with this email or phone number already exists.";
+      } else {
+        // For unknown or unhandled errors, show generic message
+        userFriendlyMsg = "Something went wrong. Please try again.";
+      }
+
+      CustomSnackbar.show(
+        context,
+        userFriendlyMsg,
+        backgroundColor: Colors.red,
+        textColor: Colors.white,
+      );
     } catch (e) {
       if (!mounted) return;
       CustomSnackbar.show(
         context,
-        e.toString(),
+        "Something went wrong. Please try again.",
         backgroundColor: Colors.red,
         textColor: Colors.white,
       );

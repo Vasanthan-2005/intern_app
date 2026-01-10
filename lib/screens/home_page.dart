@@ -22,15 +22,49 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    _loadUser();
-    // connect to ring (heart rate + steps + sleep + battery handled in RingService)
-    RingService.instance.connectToDevice(widget.device);
+    _checkProfileAndLoad();
   }
 
-  Future<void> _loadUser() async {
+  Future<void> _checkProfileAndLoad() async {
     try {
+      // First check if profile is complete
+      final isComplete = await AuthService.instance.isProfileComplete();
+      if (!mounted) return;
+
+      if (!isComplete) {
+        // Profile is not complete, redirect to Details page
+        try {
+          final u = await AuthService.instance.me();
+          if (!mounted) return;
+          final userId = u['user_id'] ?? u['id'];
+          final verificationToken = u['verification_token'] ?? u['token'];
+          
+          Navigator.pushNamedAndRemoveUntil(
+            context,
+            '/details',
+            (_) => false,
+            arguments: userId != null && verificationToken != null
+                ? {
+                    'user_id': userId,
+                    'verification_token': verificationToken,
+                  }
+                : null,
+          );
+        } catch (_) {
+          if (mounted) {
+            Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
+          }
+        }
+        return;
+      }
+
+      // Profile is complete, load user and connect to device
       final u = await AuthService.instance.me();
-      if (mounted) setState(() => user = u);
+      if (mounted) {
+        setState(() => user = u);
+        // connect to ring (heart rate + steps + sleep + battery handled in RingService)
+        RingService.instance.connectToDevice(widget.device);
+      }
     } catch (_) {
       if (mounted) {
         Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
@@ -164,9 +198,9 @@ class _HomePageState extends State<HomePage> {
                 // prefer `widget.device.name` if available, otherwise use device id string.
                 try {
                   // Many flutter BLE libs expose .name or .id — attempt both safely.
-                  final deviceNameFromDevice = (widget.device.name != null &&
-                          widget.device.name!.isNotEmpty)
-                      ? widget.device.name!
+                  final deviceName = widget.device.name;
+                  final deviceNameFromDevice = deviceName.isNotEmpty
+                      ? deviceName
                       : widget.device.id.toString();
                   fallback = deviceNameFromDevice;
                 } catch (_) {
@@ -313,7 +347,7 @@ class _HomePageState extends State<HomePage> {
                       const SizedBox(width: 6),
                       Flexible(
                         child: Text(
-                          status ?? 'Disconnected',
+                          status,
                           style:
                               Theme.of(context).textTheme.bodySmall?.copyWith(
                                     color: isConnected

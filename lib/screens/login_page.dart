@@ -49,7 +49,7 @@ class _LoginPageState extends State<LoginPage>
     setState(() => _loading = true);
 
     try {
-      final msg = await AuthService.instance.login(
+      final response = await AuthService.instance.login(
         email: emailController.text.trim(),
         password: passwordController.text.trim(),
       );
@@ -58,21 +58,32 @@ class _LoginPageState extends State<LoginPage>
 
       CustomSnackbar.show(
         context,
-        msg['message']?.toString() ?? 'Login successful',
+        "Login successful",
         backgroundColor: Colors.green,
         textColor: Colors.white,
       );
 
+      final isProfileComplete = response['is_profile_complete'] == true;
+
       Navigator.pushNamedAndRemoveUntil(
         context,
-        '/bluetooth',
+        isProfileComplete ? '/bluetooth' : '/details',
         (_) => false,
       );
-    } catch (e) {
+    } on AuthException catch (e) {
       if (!mounted) return;
       CustomSnackbar.show(
         context,
-        e.toString(),
+        e.message, // Used e.message instead of e.toString() to be cleaner
+        backgroundColor: Colors.red,
+        textColor: Colors.white,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      // Generic error message for non-Auth exceptions
+      CustomSnackbar.show(
+        context,
+        "Something went wrong. Please try again.",
         backgroundColor: Colors.red,
         textColor: Colors.white,
       );

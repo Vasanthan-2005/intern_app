@@ -19,11 +19,39 @@ class _DetailsPageState extends State<DetailsPage> {
   final heightController = TextEditingController();
   final weightController = TextEditingController();
   DateTime? dob;
-  String gender = "Male";
+  String? gender; // Changed to nullable to force selection
   bool _loading = false;
   File? _selectedImageFile;
   bool _isUploadingImage = false;
   String? _profilePictureUrl;
+  bool _isFormValid = false; // Track overall form validity
+
+  @override
+  void initState() {
+    super.initState();
+    // Add listeners to validate on change
+    heightController.addListener(_validateForm);
+    weightController.addListener(_validateForm);
+  }
+
+  void _validateForm() {
+    final height = heightController.text.trim();
+    final weight = weightController.text.trim();
+
+    // Basic validation checks
+    bool genderValid = gender != null;
+    bool heightValid = height.isNotEmpty && int.tryParse(height) != null;
+    bool weightValid = weight.isNotEmpty && int.tryParse(weight) != null;
+    bool dobValid = dob != null;
+
+    final isValid = genderValid && heightValid && weightValid && dobValid;
+
+    if (_isFormValid != isValid) {
+      setState(() {
+        _isFormValid = isValid;
+      });
+    }
+  }
 
   Future<void> _pickAndUploadImage() async {
     try {
@@ -64,23 +92,10 @@ class _DetailsPageState extends State<DetailsPage> {
   }
 
   Future<void> _onSubmit() async {
-    if (!_formKey.currentState!.validate() || dob == null) {
+    if (!_formKey.currentState!.validate() || dob == null || gender == null) {
       CustomSnackbar.show(
         context,
         "Please fill all fields properly.",
-        backgroundColor: Colors.red,
-        textColor: Colors.white,
-      );
-      return;
-    }
-
-    final userId = widget.args?['user_id'];
-    final verificationToken = widget.args?['verification_token'];
-
-    if (userId == null || verificationToken == null) {
-      CustomSnackbar.show(
-        context,
-        "Missing user information. Please register again.",
         backgroundColor: Colors.red,
         textColor: Colors.white,
       );
@@ -98,38 +113,38 @@ class _DetailsPageState extends State<DetailsPage> {
         age--;
       }
 
-      // Upload profile picture if selected (we'll need to handle this differently)
-      // For now, we'll skip image upload in initial setup and let user add it later
-      String? imageUrl = _profilePictureUrl;
-
-      await AuthService.instance.setupProfile(
-        userId: userId as int,
-        verificationToken: verificationToken as String,
-        gender: gender,
+      await AuthService.instance.updateProfile(
+        gender: gender!,
         age: age,
         height: int.parse(heightController.text.trim()),
         weight: int.parse(weightController.text.trim()),
-        profilePictureUrl: imageUrl,
       );
 
       if (!mounted) return;
       CustomSnackbar.show(
         context,
-        "Profile setup completed! Please verify your email and login.",
+        "Profile setup completed successfully!",
         backgroundColor: Colors.green,
         textColor: Colors.white,
       );
 
-      await Future.delayed(const Duration(seconds: 2));
+      await Future.delayed(const Duration(seconds: 1));
       if (mounted) {
-        Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
+        Navigator.pushNamedAndRemoveUntil(context, '/bluetooth', (_) => false);
       }
-    } catch (e) {
+    } on AuthException catch (e) {
       if (!mounted) return;
-      String errorMsg = e.toString().replaceFirst('AuthException: ', '');
       CustomSnackbar.show(
         context,
-        errorMsg,
+        e.message,
+        backgroundColor: Colors.red,
+        textColor: Colors.white,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      CustomSnackbar.show(
+        context,
+        "Something went wrong. Please try again.",
         backgroundColor: Colors.red,
         textColor: Colors.white,
       );
@@ -140,6 +155,8 @@ class _DetailsPageState extends State<DetailsPage> {
 
   @override
   void dispose() {
+    heightController.removeListener(_validateForm);
+    weightController.removeListener(_validateForm);
     heightController.dispose();
     weightController.dispose();
     super.dispose();
@@ -149,14 +166,21 @@ class _DetailsPageState extends State<DetailsPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
+    // Helper for validation error color
+    // final errorColor = theme.colorScheme.error; // Unused
+
     return Scaffold(
       backgroundColor: theme.colorScheme.background,
       appBar: AppBar(
         backgroundColor: theme.colorScheme.background,
         elevation: 0,
-        title: Text(
-          "Complete Profile",
-          style: theme.textTheme.titleLarge,
+        // Added Back Navigation
+        leading: BackButton(
+          color: theme.textTheme.titleLarge?.color,
+          onPressed: () {
+            // Optional: Check if user really wants to leave if form is partially filled
+            Navigator.maybePop(context);
+          },
         ),
       ),
       body: SafeArea(
@@ -295,6 +319,8 @@ class _DetailsPageState extends State<DetailsPage> {
                           borderRadius: BorderRadius.circular(6),
                         ),
                       ),
+                      validator: (value) =>
+                          value == null ? "Please select a gender" : null,
                       items: const [
                         DropdownMenuItem(value: "Male", child: Text("Male")),
                         DropdownMenuItem(
@@ -304,7 +330,10 @@ class _DetailsPageState extends State<DetailsPage> {
                             value: "Prefer not to say",
                             child: Text("Prefer not to say")),
                       ],
-                      onChanged: (v) => setState(() => gender = v!),
+                      onChanged: (v) {
+                        setState(() => gender = v);
+                        _validateForm();
+                      },
                     ),
                     const SizedBox(height: 20),
 
@@ -313,8 +342,11 @@ class _DetailsPageState extends State<DetailsPage> {
                       hintText: "Height (cm)",
                       controller: heightController,
                       keyboardType: TextInputType.number,
-                      validator: (v) =>
-                          v == null || v.isEmpty ? "Enter height" : null,
+                      validator: (v) {
+                        if (v == null || v.isEmpty) return "Enter height";
+                        if (int.tryParse(v) == null) return "Invalid number";
+                        return null;
+                      },
                       textInputAction: TextInputAction.next,
                     ),
                     const SizedBox(height: 20),
@@ -324,8 +356,11 @@ class _DetailsPageState extends State<DetailsPage> {
                       hintText: "Weight (kg)",
                       controller: weightController,
                       keyboardType: TextInputType.number,
-                      validator: (v) =>
-                          v == null || v.isEmpty ? "Enter weight" : null,
+                      validator: (v) {
+                        if (v == null || v.isEmpty) return "Enter weight";
+                        if (int.tryParse(v) == null) return "Invalid number";
+                        return null;
+                      },
                       textInputAction: TextInputAction.next,
                     ),
                     const SizedBox(height: 20),
@@ -339,43 +374,68 @@ class _DetailsPageState extends State<DetailsPage> {
                           firstDate: DateTime(1950),
                           lastDate: DateTime.now(),
                         );
-                        if (picked != null) setState(() => dob = picked);
+                        if (picked != null) {
+                          setState(() => dob = picked);
+                          _validateForm();
+                        }
                       },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 14,
-                        ),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.surfaceVariant,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: theme.colorScheme.onSurfaceVariant
-                                .withOpacity(0.1),
-                            width: 1,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              dob == null
-                                  ? "Select Date of Birth"
-                                  : "DOB: ${dob!.toLocal().toString().split(' ')[0]}",
-                              style: theme.textTheme.bodyMedium?.copyWith(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 14,
+                            ),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.surfaceVariant,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
                                 color: dob == null
-                                    ? theme.colorScheme.onSurfaceVariant
-                                        .withOpacity(0.6)
-                                    : theme.colorScheme.onSurface,
+                                    ? Colors
+                                        .transparent // Or error color if we want to show it early, strictly not needed as button is disabled
+                                    : theme.colorScheme.onSurfaceVariant
+                                        .withOpacity(0.1),
+                                width: 1,
                               ),
                             ),
-                            Icon(
-                              Icons.calendar_today,
-                              size: 18,
-                              color: theme.colorScheme.onSurfaceVariant,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  dob == null
+                                      ? "Select Date of Birth"
+                                      : "DOB: ${dob!.toLocal().toString().split(' ')[0]}",
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: dob == null
+                                        ? theme.colorScheme.onSurfaceVariant
+                                            .withOpacity(0.6)
+                                        : theme.colorScheme.onSurface,
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.calendar_today,
+                                  size: 18,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+                          if (dob ==
+                              null) // Optional: Show inline error text for DOB if user tries to submit or validation logic requires it visually
+                            // For now, we rely on the button being disabled, but we can add a small text
+                            Padding(
+                              padding: const EdgeInsets.only(top: 5, left: 12),
+                              child: Text(
+                                "Required *", // Simple indicator
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant
+                                      .withOpacity(0.5),
+                                  fontSize: 10,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
 
@@ -385,9 +445,11 @@ class _DetailsPageState extends State<DetailsPage> {
                     AnimatedSwitcher(
                       duration: const Duration(milliseconds: 200),
                       child: CustomButton(
-                        key: ValueKey(_loading),
+                        key: ValueKey(_loading || !_isFormValid),
                         text: _loading ? "Saving..." : "Save & Continue",
-                        onPressed: _loading ? null : _onSubmit,
+                        // Button is disabled if form is invalid or loading
+                        onPressed:
+                            (_isFormValid && !_loading) ? _onSubmit : null,
                       ),
                     ),
                   ],

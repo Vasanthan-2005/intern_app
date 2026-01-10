@@ -6,6 +6,7 @@ import 'heart_rate_page.dart';
 import 'payments_page.dart';
 import 'profile_page.dart';
 import 'sleep_page_with_nav.dart';
+import '../services/auth_service.dart';
 
 class RootPage extends StatefulWidget {
   final BluetoothDevice device;
@@ -18,25 +19,77 @@ class RootPage extends StatefulWidget {
 class _RootPageState extends State<RootPage> {
   int _currentIndex = 0;
 
-  late final List<Widget> _pages;
+  List<Widget> _pages = [];
+  bool _profileChecked = false;
+  bool _profileComplete = false;
 
   @override
   void initState() {
     super.initState();
-    _pages = [
-      HomePage(
-        device: widget.device,
-        onHeartRateTap: () => setState(() => _currentIndex = 1),
-        onSleepTap: _navigateToSleep,
-      ),
-      HeartRatePage(
-        onNavigateToHome: () => setState(() => _currentIndex = 0),
-      ),
-      const PaymentsPage(),
-      ProfilePage(
-        onNavigateToHome: () => setState(() => _currentIndex = 0),
-      ),
-    ];
+    _checkProfileCompletion();
+  }
+
+  Future<void> _checkProfileCompletion() async {
+    try {
+      final isComplete = await AuthService.instance.isProfileComplete();
+      if (!mounted) return;
+
+      setState(() {
+        _profileComplete = isComplete;
+        _profileChecked = true;
+      });
+
+      if (!isComplete) {
+        // Profile is not complete, redirect to Details page
+        try {
+          final userData = await AuthService.instance.me();
+          if (!mounted) return;
+          final userId = userData['user_id'] ?? userData['id'];
+          final verificationToken = userData['verification_token'] ?? userData['token'];
+          
+          Navigator.pushNamedAndRemoveUntil(
+            context,
+            '/details',
+            (_) => false,
+            arguments: userId != null && verificationToken != null
+                ? {
+                    'user_id': userId,
+                    'verification_token': verificationToken,
+                  }
+                : null,
+          );
+        } catch (_) {
+          if (mounted) {
+            Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
+          }
+        }
+        return;
+      }
+
+      // Profile is complete, initialize pages
+      if (mounted) {
+        setState(() {
+          _pages = [
+            HomePage(
+              device: widget.device,
+              onHeartRateTap: () => setState(() => _currentIndex = 1),
+              onSleepTap: _navigateToSleep,
+            ),
+            HeartRatePage(
+              onNavigateToHome: () => setState(() => _currentIndex = 0),
+            ),
+            const PaymentsPage(),
+            ProfilePage(
+              onNavigateToHome: () => setState(() => _currentIndex = 0),
+            ),
+          ];
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
+      }
+    }
   }
 
   void _navigateToSleep() {
@@ -53,6 +106,17 @@ class _RootPageState extends State<RootPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_profileChecked || !_profileComplete || _pages.isEmpty) {
+      return Scaffold(
+        backgroundColor: Theme.of(context).colorScheme.background,
+        body: Center(
+          child: CircularProgressIndicator(
+            color: Theme.of(context).colorScheme.primary,
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.background,
       // ✅ Keeps all pages alive, only shows the selected one
