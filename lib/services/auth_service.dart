@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 class AuthException implements Exception {
   final String message;
@@ -15,13 +17,13 @@ class AuthService {
   static final instance = AuthService._();
 
   // Base URL for your backend
-  static const String baseUrl = "http://192.168.86.7:8081";
+  static const String baseUrl = "http://192.168.29.250:8081";
 
   // Configurable timeout used for network calls (30s default)
   static const Duration defaultTimeout = Duration(seconds: 30);
 
   // Turn on for verbose console logs during development
-  static const bool debug = false;
+  static const bool debug = false; // Set to true for debugging
 
   String? _accessToken;
   String? _refreshToken;
@@ -52,7 +54,9 @@ class AuthService {
     _refreshToken = refresh;
 
     // TODO: Save tokens securely using flutter_secure_storage
-    if (debug) print("🔐 Tokens cached (in-memory). Save to secure storage in production.");
+    if (debug)
+      print(
+          "🔐 Tokens cached (in-memory). Save to secure storage in production.");
   }
 
   Future<void> loadTokens() async {
@@ -121,7 +125,10 @@ class AuthService {
 
     if (debug) {
       print("🌐 Sending login request to: $url");
-      print("📤 Request body: ${jsonEncode({"email": email, "password": "[REDACTED]"})}");
+      print("📤 Request body: ${jsonEncode({
+            "email": email,
+            "password": "[REDACTED]"
+          })}");
     }
 
     try {
@@ -150,7 +157,8 @@ class AuthService {
       if (response.statusCode == 200) {
         // Extract tokens (support common keys)
         final dynamic access = data["access_token"] ?? data["token"];
-        final dynamic refresh = data["refresh_token"] ?? data["refreshToken"] ?? "";
+        final dynamic refresh =
+            data["refresh_token"] ?? data["refreshToken"] ?? "";
 
         if (access == null || (access is String && access.isEmpty)) {
           throw AuthException("Missing access token in response");
@@ -161,6 +169,21 @@ class AuthService {
 
         // Return full decoded map so UI can pick message/user_id/etc.
         return data;
+      }
+
+      if (response.statusCode == 404) {
+        throw AuthException("Email not registered");
+      }
+
+      // 🔍 Intercept "Invalid credentials" from backend (often 401/400)
+      // and map to "Email not registered" as requested by user.
+      final msg = data["message"]?.toString().toLowerCase() ??
+          data["error"]?.toString().toLowerCase() ??
+          "";
+
+      if (msg.contains("invalid credentials") ||
+          msg.contains("user not found")) {
+        throw AuthException("Email not registered");
       }
 
       throw _handleError(response, data, fallback: "Login failed");
@@ -175,21 +198,85 @@ class AuthService {
   }
 
   // ----------------------
+  // SETUP PROFILE (Initial setup after registration, no auth required)
+  // ----------------------
+  Future<Map<String, dynamic>> setupProfile({
+    required int userId,
+    required String verificationToken,
+    required String gender,
+    required int age,
+    required int height,
+    required int weight,
+    String? profilePictureUrl,
+  }) async {
+    final url = Uri.parse("$baseUrl/auth/setup-profile");
+
+    try {
+      // Calculate date of birth from age
+      final now = DateTime.now();
+      final dateOfBirth = DateTime(now.year - age, 1, 1);
+      String dateString = dateOfBirth.toUtc().toIso8601String();
+      if (dateString.contains('.')) {
+        dateString = dateString.split('.')[0] + 'Z';
+      } else if (!dateString.endsWith('Z') && !dateString.contains('+')) {
+        dateString = dateString + 'Z';
+      }
+
+      final requestBody = {
+        "user_id": userId,
+        "verification_token": verificationToken,
+        "gender": gender,
+        "height": height.toDouble(),
+        "weight": weight.toDouble(),
+        "date_of_birth": dateString,
+        if (profilePictureUrl != null && profilePictureUrl.isNotEmpty)
+          "profile_picture_url": profilePictureUrl,
+      };
+
+      final response = await http
+          .post(
+            url,
+            headers: {
+              "Content-Type": "application/json",
+              "Accept": "application/json",
+            },
+            body: jsonEncode(requestBody),
+          )
+          .timeout(defaultTimeout);
+
+      final data = _parse(response);
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return data;
+      }
+
+      throw _handleError(response, data, fallback: "Failed to setup profile");
+    } on TimeoutException {
+      throw AuthException("Request timed out. Please try again.");
+    } catch (e) {
+      if (debug) print("❌ setupProfile error: $e");
+      throw AuthException("Network or server error: ${e.toString()}");
+    }
+  }
+
+  // ----------------------
   // STORE USER DETAILS
   // ----------------------
   Future<Map<String, dynamic>> storeUserData(Map<String, dynamic> data) async {
     final url = Uri.parse("$baseUrl/auth/store-user-data");
 
     try {
-      final response = await http.post(
-        url,
-        headers: {
-          "Content-Type": "application/json",
-          "Accept": "application/json",
-          if (_accessToken != null) "Authorization": "Bearer $_accessToken",
-        },
-        body: jsonEncode(data),
-      ).timeout(defaultTimeout);
+      final response = await http
+          .post(
+            url,
+            headers: {
+              "Content-Type": "application/json",
+              "Accept": "application/json",
+              if (_accessToken != null) "Authorization": "Bearer $_accessToken",
+            },
+            body: jsonEncode(data),
+          )
+          .timeout(defaultTimeout);
 
       final resData = _parse(response);
 
@@ -240,6 +327,183 @@ class AuthService {
   }
 
   // ----------------------
+  // UPDATE USER PROFILE
+  // ----------------------
+  /// Updates user profile data (gender, age, height, weight)
+  /// Returns the updated user data
+  Future<Map<String, dynamic>> updateProfile({
+    required String gender,
+    required int age,
+    required int height,
+    required int weight,
+  }) async {
+    if (_accessToken == null) throw AuthException("Not logged in");
+
+    // Get user ID first
+    final userData = await me();
+    final userId = userData['user_id'] ?? userData['id'];
+
+    if (userId == null) {
+      throw AuthException("User ID not found. Please log in again.");
+    }
+
+    final url = Uri.parse("$baseUrl/auth/store-user-data");
+
+    try {
+      // Calculate date of birth from age (use January 1st for consistency)
+      final now = DateTime.now();
+      final dateOfBirth = DateTime(now.year - age, 1, 1);
+
+      // Format date as RFC3339 (ISO8601) which Go's time.Time expects
+      // Go's JSON unmarshaling expects: "2006-01-02T15:04:05Z" format
+      String dateString = dateOfBirth.toUtc().toIso8601String();
+      // Remove milliseconds if present and ensure Z suffix for UTC
+      if (dateString.contains('.')) {
+        dateString = dateString.split('.')[0] + 'Z';
+      } else if (!dateString.endsWith('Z') && !dateString.contains('+')) {
+        dateString = dateString + 'Z';
+      }
+
+      if (debug) {
+        print("📤 Updating profile for user_id: $userId");
+        print(
+            "📤 Request body: gender=$gender, age=$age, height=$height, weight=$weight, dob=$dateString");
+      }
+
+      final requestBody = {
+        "user_id": userId,
+        "gender": gender,
+        "height": height.toDouble(),
+        "weight": weight.toDouble(),
+        "date_of_birth": dateString,
+      };
+
+      final response = await http
+          .post(
+            url,
+            headers: {
+              "Content-Type": "application/json",
+              "Accept": "application/json",
+              "Authorization": "Bearer $_accessToken",
+            },
+            body: jsonEncode(requestBody),
+          )
+          .timeout(defaultTimeout);
+
+      if (debug) {
+        print("📡 Update profile response status: ${response.statusCode}");
+        print("📦 Update profile response body: ${response.body}");
+      }
+
+      final data = _parse(response);
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return data;
+      }
+
+      // Provide more specific error messages
+      final errorMsg = data["error"] ?? data["message"] ?? "Unknown error";
+      throw AuthException(errorMsg.toString());
+    } on TimeoutException {
+      throw AuthException(
+          "Request timed out. Please check your connection and try again.");
+    } on AuthException {
+      rethrow;
+    } catch (e) {
+      if (debug) print("❌ updateProfile error: $e");
+      throw AuthException("Failed to update profile: ${e.toString()}");
+    }
+  }
+
+  // ----------------------
+  // UPLOAD PROFILE PICTURE
+  // ----------------------
+  /// Uploads a profile picture file to the backend (which uploads to Cloudinary)
+  /// Returns the Cloudinary URL of the uploaded image
+  Future<String> uploadProfilePicture(File imageFile) async {
+    if (_accessToken == null) throw AuthException("Not logged in");
+
+    final url = Uri.parse("$baseUrl/auth/upload-profile-picture");
+
+    try {
+      var request = http.MultipartRequest('POST', url);
+      request.headers.addAll({
+        "Authorization": "Bearer $_accessToken",
+        "Accept": "application/json",
+      });
+
+      // Add image file
+      final fileExtension = imageFile.path.split('.').last.toLowerCase();
+      final contentType = fileExtension == 'jpg' || fileExtension == 'jpeg'
+          ? 'image/jpeg'
+          : fileExtension == 'png'
+              ? 'image/png'
+              : fileExtension == 'webp'
+                  ? 'image/webp'
+                  : 'image/jpeg'; // default
+
+      request.files.add(
+        await http.MultipartFile.fromPath(
+          'image',
+          imageFile.path,
+          filename:
+              'profile_${DateTime.now().millisecondsSinceEpoch}.$fileExtension',
+          contentType: MediaType.parse(contentType),
+        ),
+      );
+
+      if (debug) {
+        print("📤 Uploading profile picture: ${imageFile.path}");
+      }
+
+      final streamedResponse = await request.send().timeout(defaultTimeout);
+      final response = await http.Response.fromStream(streamedResponse);
+
+      if (debug) {
+        print("📡 Upload response status: ${response.statusCode}");
+        print("📦 Upload response body: ${response.body}");
+      }
+
+      final data = _parse(response);
+
+      if (response.statusCode == 200) {
+        // Try multiple possible response formats
+        final imageUrl = data['url'] ??
+            data['secure_url'] ??
+            data['data']?['profile_picture_url'] ??
+            data['data']?['url'];
+        if (imageUrl != null && imageUrl.toString().isNotEmpty) {
+          return imageUrl.toString();
+        }
+        throw AuthException(
+            "No image URL returned from server. Response: ${data.toString()}");
+      }
+
+      // Better error extraction for Cloudinary errors
+      String errorMsg = "Failed to upload profile picture";
+      if (data.containsKey('error')) {
+        final error = data['error'];
+        if (error is Map) {
+          errorMsg = error['message']?.toString() ?? error.toString();
+        } else {
+          errorMsg = error.toString();
+        }
+      } else if (data.containsKey('message')) {
+        errorMsg = data['message'].toString();
+      }
+
+      throw _handleError(response, data, fallback: errorMsg);
+    } on TimeoutException {
+      throw AuthException("Upload timed out. Please check your connection.");
+    } on AuthException {
+      rethrow;
+    } catch (e) {
+      if (debug) print("❌ uploadProfilePicture error: $e");
+      throw AuthException("Failed to upload profile picture: ${e.toString()}");
+    }
+  }
+
+  // ----------------------
   // LOGOUT
   // ----------------------
   Future<void> logout() async {
@@ -259,7 +523,9 @@ class AuthService {
     } catch (e) {
       if (debug) print("❌ JSON parse error: ${response.body}");
       // fallback for plain-text or unexpected responses
-      return {"message": response.body.isEmpty ? "Empty response" : response.body};
+      return {
+        "message": response.body.isEmpty ? "Empty response" : response.body
+      };
     }
   }
 

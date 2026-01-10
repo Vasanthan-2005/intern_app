@@ -5,6 +5,7 @@ import '../widgets/custom_button.dart';
 import '../widgets/custom_snackbar.dart';
 import '../services/bluetooth_helper.dart';
 import '../config/devices.dart'; // ✅ import whitelist
+import '../widgets/ripple_animation.dart';
 
 class BluetoothConnectPage extends StatefulWidget {
   const BluetoothConnectPage({super.key});
@@ -42,6 +43,15 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
 
     FlutterBluePlus.startScan(timeout: const Duration(seconds: 5));
 
+    // ✅ Wait 5 seconds before deciding to show "No devices found"
+    Future.delayed(const Duration(seconds: 5), () {
+      if (mounted) {
+        setState(() {
+          _scanCompleted = true; // Now we can show the message if list is empty
+        });
+      }
+    });
+
     FlutterBluePlus.scanResults.listen((results) {
       for (var r in results) {
         final advertisedUuids = r.advertisementData.serviceUuids
@@ -62,12 +72,9 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
     });
 
     FlutterBluePlus.isScanning.listen((scanning) {
-      setState(() {
-        _scanning = scanning;
-        if (!scanning) {
-          _scanCompleted = true; // ✅ mark scan finished
-        }
-      });
+      if (mounted) {
+        setState(() => _scanning = scanning);
+      }
     });
   }
 
@@ -78,7 +85,9 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
 
       final displayName = result.advertisementData.localName.isNotEmpty
           ? result.advertisementData.localName
-          : (result.device.name.isNotEmpty ? result.device.name : "DePixel Device");
+          : (result.device.name.isNotEmpty
+              ? result.device.name
+              : "DePixel Device");
 
       await result.device.connect(timeout: const Duration(seconds: 10));
 
@@ -104,44 +113,66 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
     double radarRadius = size.width * 0.35;
 
     return Scaffold(
+      backgroundColor: Theme.of(context).colorScheme.background,
       appBar: AppBar(
-        title: const Text("DePixel Radar",
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        centerTitle: true,
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
+        title: Text(
+          "Connect Device",
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        centerTitle: false,
+        backgroundColor: Theme.of(context).colorScheme.background,
         elevation: 0,
       ),
       body: Column(
         children: [
           // ✅ Empty message banner at the top
           if (_devicesList.isEmpty && _scanCompleted)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.red.shade50,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.red.shade200),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: const [
-                  Icon(Icons.info_outline, color: Colors.red, size: 20),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      "No DePixel devices found. "
-                          "Make sure your ring is nearby and Bluetooth is enabled.",
-                      style: TextStyle(
-                        color: Colors.red,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0.0, end: 1.0),
+              duration: const Duration(milliseconds: 500),
+              curve: Curves.easeOutCubic,
+              builder: (context, opacity, child) {
+                return Opacity(
+                  opacity: opacity,
+                  child: Transform.translate(
+                    offset: Offset(0, -20 * (1 - opacity)),
+                    child: child,
+                  ),
+                );
+              },
+              child: Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.error.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.error.withOpacity(0.2),
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.info_outline,
+                      color: Theme.of(context).colorScheme.error,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        "No DePixel devices found. Make sure your ring is nearby and Bluetooth is enabled.",
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context).colorScheme.error,
+                              fontSize: 11,
+                            ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
 
@@ -150,20 +181,23 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
             child: Stack(
               alignment: Alignment.center,
               children: [
-                Image.asset("assets/images/ring_center.png",
-                    width: size.width * 0.85),
-
+                RippleAnimation(
+                  animate: _scanning,
+                  size: size.width * 0.85,
+                  child: Image.asset("assets/images/ring_center.png",
+                      width: size.width * 0.85),
+                ),
                 if (_devicesList.isNotEmpty)
                   ..._devicesList.asMap().entries.map((entry) {
                     int index = entry.key;
                     ScanResult result = entry.value;
 
                     final displayName =
-                    result.advertisementData.localName.isNotEmpty
-                        ? result.advertisementData.localName
-                        : (result.device.name.isNotEmpty
-                        ? result.device.name
-                        : "DePixel Device");
+                        result.advertisementData.localName.isNotEmpty
+                            ? result.advertisementData.localName
+                            : (result.device.name.isNotEmpty
+                                ? result.device.name
+                                : "DePixel Device");
 
                     double angle = (2 * pi / _devicesList.length) * index;
                     double radius = radarRadius * 0.8;
@@ -173,26 +207,65 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
                     return Positioned(
                       left: x,
                       top: y,
-                      child: GestureDetector(
-                        onTap: () => _connectToDevice(result),
-                        child: Column(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border:
-                                Border.all(color: Colors.purple, width: 2),
+                      child: TweenAnimationBuilder<double>(
+                        duration: const Duration(milliseconds: 500),
+                        tween: Tween(begin: 0.0, end: 1.0),
+                        builder: (context, value, child) {
+                          return Opacity(
+                            opacity: value,
+                            child: child,
+                          );
+                        },
+                        child: GestureDetector(
+                          onTap: () => _connectToDevice(result),
+                          child: Column(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color:
+                                        Theme.of(context).colorScheme.primary,
+                                    width: 2,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primary
+                                          .withOpacity(0.3),
+                                      blurRadius: 12,
+                                      spreadRadius: 2,
+                                    ),
+                                  ],
+                                ),
+                                child: Image.asset(
+                                    "assets/images/ring_small.png",
+                                    height: 36),
                               ),
-                              child: Image.asset("assets/images/ring_small.png",
-                                  height: 40),
-                            ),
-                            Text(displayName,
-                                style: const TextStyle(fontSize: 10)),
-                            Text(result.device.id.toString(),
-                                style: const TextStyle(
-                                    fontSize: 8, color: Colors.grey)),
-                          ],
+                              const SizedBox(height: 4),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context).colorScheme.surface,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  displayName,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     );
@@ -203,12 +276,30 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
 
           // ✅ Scan button
           Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: SizedBox(
-              width: double.infinity,
-              child: CustomButton(
-                text: _scanning ? "Scanning..." : "Scan Now",
-                onPressed: _scanning ? null : _startScan,
+            padding: const EdgeInsets.all(20.0),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0.0, end: 1.0),
+              duration: const Duration(milliseconds: 600),
+              curve: Curves.easeOutCubic,
+              builder: (context, opacity, child) {
+                return Opacity(
+                  opacity: opacity,
+                  child: Transform.translate(
+                    offset: Offset(0, 20 * (1 - opacity)),
+                    child: child,
+                  ),
+                );
+              },
+              child: SizedBox(
+                width: double.infinity,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  child: CustomButton(
+                    key: ValueKey(_scanning),
+                    text: _scanning ? "Scanning..." : "Scan Now",
+                    onPressed: _scanning ? null : _startScan,
+                  ),
+                ),
               ),
             ),
           ),

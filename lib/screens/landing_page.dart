@@ -6,67 +6,65 @@ class LandingPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            children: [
-              // ✅ Top Image / Illustration
-              Expanded(
-                flex: 3,
-                child: Center(
-                  child: Image.asset(
-                    'assets/images/landing.png', // change if asset name differs
-                    fit: BoxFit.contain,
-                  ),
-                ),
-              ),
+    final theme = Theme.of(context);
+    final size = MediaQuery.of(context).size;
 
-              // ✅ Welcome Text
-              Expanded(
-                flex: 2,
+    return Scaffold(
+      backgroundColor: theme.colorScheme.background,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0.9, end: 1.0),
+              duration: const Duration(milliseconds: 600),
+              curve: Curves.easeOutCubic,
+              builder: (context, scale, child) {
+                return Transform.scale(scale: scale, child: child);
+              },
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 420),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
-                  children: const [
+                  children: [
+                    // Logo/Illustration
+                    Image.asset(
+                      'assets/images/landing.png',
+                      height: size.height * 0.45,
+                      fit: BoxFit.contain,
+                    ),
+                    const SizedBox(height: 48),
+
+                    // Welcome Text
                     Text(
-                      "Welcome to Ring App",
-                      style: TextStyle(
-                        fontSize: 26,
+                      "Welcome to DePixel",
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineMedium?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
-                      textAlign: TextAlign.center,
                     ),
-                    SizedBox(height: 12),
+                    const SizedBox(height: 16),
                     Text(
-                      "Your secure companion for managing connections.\nTap below to continue.",
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: Colors.grey,
-                      ),
+                      "Your secure companion for managing health data and device connections.",
                       textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                  ],
-                ),
-              ),
+                    const SizedBox(height: 48),
 
-              // ✅ Single Get Started Button
-              Expanded(
-                flex: 2,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    // Cannot be const because onPressed is dynamic
-                    CustomButton(
-                      text: "Get Started",
-                      onPressed: () =>
-                          Navigator.pushNamed(context, '/login'),
+                    // Get Started Button
+                    SizedBox(
+                      width: double.infinity,
+                      child: CustomButton(
+                        text: "Get Started",
+                        onPressed: () => Navigator.pushNamed(context, '/login'),
+                      ),
                     ),
-                    const SizedBox(height: 40),
                   ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),

@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import '../services/auth_service.dart';
-import '../widgets/custom_button.dart';
 import '../services/ring_service.dart';
 
 class HomePage extends StatefulWidget {
   final BluetoothDevice device;
-  const HomePage({super.key, required this.device});
+  final VoidCallback? onHeartRateTap;
+  final VoidCallback? onSleepTap;
+
+  const HomePage(
+      {super.key, required this.device, this.onHeartRateTap, this.onSleepTap});
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -49,46 +52,78 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _infoCard(String title, String value,
-      {String suffix = "", bool isLarge = false, Color? color}) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 6,
-            offset: const Offset(0, 3),
+      {String suffix = "",
+      bool isLarge = false,
+      Color? color,
+      IconData? icon}) {
+    // Subtle fade-in only, no transform
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 200),
+      transitionBuilder: (child, animation) {
+        return FadeTransition(
+          opacity: animation,
+          child: child,
+        );
+      },
+      child: Card(
+        key: ValueKey('$title$value'),
+        elevation: 0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  if (icon != null)
+                    Icon(
+                      icon,
+                      color: color ?? Theme.of(context).colorScheme.primary,
+                      size: 18,
+                    )
+                  else
+                    const SizedBox.shrink(),
+                  if (icon != null) const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w400,
+                            color:
+                                Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                "$value$suffix",
+                style: TextStyle(
+                  fontSize: isLarge ? 24 : 20,
+                  fontWeight: FontWeight.w600,
+                  color: color ?? Theme.of(context).colorScheme.primary,
+                  letterSpacing: 0,
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title,
-              style: const TextStyle(fontSize: 14, color: Colors.black54)),
-          const SizedBox(height: 6),
-          Text(
-            "$value$suffix",
-            style: TextStyle(
-              fontSize: isLarge ? 22 : 18,
-              fontWeight: FontWeight.bold,
-              color: color ?? Colors.black,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 
   Widget _sectionTitle(String title) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 12, top: 8),
       child: Text(
         title,
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w500,
+              letterSpacing: 0,
+            ),
       ),
     );
   }
@@ -100,15 +135,23 @@ class _HomePageState extends State<HomePage> {
         : "Fetching...";
 
     return Scaffold(
-      backgroundColor: const Color(0xfff9f9f9),
+      backgroundColor: Theme.of(context).colorScheme.background,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: Theme.of(context).colorScheme.background,
         elevation: 0,
         automaticallyImplyLeading: false,
         title: Row(
           children: [
-            Image.asset("assets/images/ring_logo.png", height: 32),
-            const SizedBox(width: 8),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 300),
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surface,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Image.asset("assets/images/ring_logo.png", height: 24),
+            ),
+            const SizedBox(width: 12),
             // Show device name from RingService (fallback to discovered device name or ID)
             ValueListenableBuilder<String>(
               valueListenable: RingService.instance.deviceName,
@@ -121,8 +164,8 @@ class _HomePageState extends State<HomePage> {
                 // prefer `widget.device.name` if available, otherwise use device id string.
                 try {
                   // Many flutter BLE libs expose .name or .id — attempt both safely.
-                  final deviceNameFromDevice =
-                  (widget.device.name != null && widget.device.name!.isNotEmpty)
+                  final deviceNameFromDevice = (widget.device.name != null &&
+                          widget.device.name!.isNotEmpty)
                       ? widget.device.name!
                       : widget.device.id.toString();
                   fallback = deviceNameFromDevice;
@@ -130,14 +173,18 @@ class _HomePageState extends State<HomePage> {
                   fallback = widget.device.id.toString();
                 }
 
-                final displayName = nameIsValid ? name : (fallback.isNotEmpty ? fallback : "Depixel Ring");
+                final displayName = nameIsValid
+                    ? name
+                    : (fallback.isNotEmpty ? fallback : "Depixel Ring");
 
-                return Text(
-                  displayName,
-                  style: const TextStyle(
-                    color: Colors.black,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
+                return AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  child: Text(
+                    displayName,
+                    key: ValueKey(displayName),
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
                   ),
                 );
               },
@@ -146,7 +193,18 @@ class _HomePageState extends State<HomePage> {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.logout, color: Colors.red),
+            icon: Icon(
+              Icons.bluetooth_connected,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            tooltip: "Disconnect Ring",
+            onPressed: _disconnectDevice,
+          ),
+          IconButton(
+            icon: Icon(
+              Icons.logout,
+              color: Theme.of(context).colorScheme.error,
+            ),
             tooltip: "Logout",
             onPressed: _logout,
           ),
@@ -154,69 +212,151 @@ class _HomePageState extends State<HomePage> {
         ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             /// Profile
             Row(
               children: [
-                const CircleAvatar(
-                  radius: 35,
-                  backgroundImage: AssetImage("assets/images/profile.png"),
+                Container(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .primary
+                          .withOpacity(0.15),
+                      width: 1,
+                    ),
+                  ),
+                  child: const CircleAvatar(
+                    radius: 28,
+                    backgroundImage: AssetImage("assets/images/profile.png"),
+                  ),
                 ),
                 const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      fullName,
-                      style: const TextStyle(
-                          fontSize: 20, fontWeight: FontWeight.bold),
-                    ),
-                    Text(
-                      _getGreeting(),
-                      style: const TextStyle(color: Colors.purple),
-                    ),
-                    if (user != null)
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        "Email: ${user!['email'] ?? '-'}",
-                        style: const TextStyle(color: Colors.black54),
+                        fullName,
+                        style:
+                            Theme.of(context).textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w500,
+                                ),
                       ),
-                  ],
-                )
+                      const SizedBox(height: 2),
+                      Text(
+                        _getGreeting(),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                      ),
+                      if (user != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            user!['email'] ?? '-',
+                            style: Theme.of(context).textTheme.bodySmall,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ],
             ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
 
             // Live status from RingService
             ValueListenableBuilder<String>(
               valueListenable: RingService.instance.statusMessage,
-              builder: (_, status, __) => Text(
-                "Status: ${status ?? 'Disconnected'}",
-                style: const TextStyle(color: Colors.grey),
-              ),
+              builder: (_, status, __) {
+                final isConnected = status.toLowerCase().contains('connected');
+                return Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: isConnected
+                        ? Theme.of(context).colorScheme.primary.withOpacity(0.1)
+                        : Theme.of(context).colorScheme.surfaceVariant,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(
+                      color: isConnected
+                          ? Theme.of(context)
+                              .colorScheme
+                              .primary
+                              .withOpacity(0.2)
+                          : Colors.transparent,
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: isConnected
+                              ? Theme.of(context).colorScheme.primary
+                              : Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          status ?? 'Disconnected',
+                          style:
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: isConnected
+                                        ? Theme.of(context).colorScheme.primary
+                                        : Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant,
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
 
-            const SizedBox(height: 24),
+            const SizedBox(height: 32),
 
             /// Activity Section (Heart Rate + Steps)
             _sectionTitle("Activity"),
             Row(
               children: [
                 Expanded(
-                  child: ValueListenableBuilder<int>(
-                    valueListenable: RingService.instance.heartRate,
-                    builder: (_, bpm, __) => _infoCard(
-                      "Heart Rate",
-                      "$bpm",
-                      suffix: " bpm",
-                      isLarge: true,
+                  child: GestureDetector(
+                    onTap: widget.onHeartRateTap,
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: RingService.instance.heartRate,
+                      builder: (_, bpm, __) => _infoCard(
+                        "Heart Rate",
+                        "$bpm",
+                        suffix: " bpm",
+                        isLarge: true,
+                        color:
+                            Theme.of(context).colorScheme.error, // Medical red
+                        icon: Icons.favorite,
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 16),
                 Expanded(
                   child: ValueListenableBuilder<int>(
                     valueListenable: RingService.instance.steps,
@@ -224,6 +364,8 @@ class _HomePageState extends State<HomePage> {
                       "Steps",
                       "$s",
                       isLarge: true,
+                      color: Theme.of(context).colorScheme.primary,
+                      icon: Icons.directions_walk,
                     ),
                   ),
                 ),
@@ -234,12 +376,25 @@ class _HomePageState extends State<HomePage> {
 
             /// Sleep Section
             _sectionTitle("Sleep"),
-            ValueListenableBuilder<int>(
-              valueListenable: RingService.instance.sleepScore,
-              builder: (_, score, __) => _infoCard(
-                "Sleep Score",
-                "$score",
-                isLarge: true,
+            GestureDetector(
+              onTap: widget.onSleepTap ??
+                  () {
+                    // Fallback: navigate to sleep route if callback not provided
+                    Navigator.pushNamed(
+                      context,
+                      '/sleep',
+                      arguments: widget.device,
+                    );
+                  },
+              child: ValueListenableBuilder<int>(
+                valueListenable: RingService.instance.sleepScore,
+                builder: (_, score, __) => _infoCard(
+                  "Sleep Score",
+                  "$score",
+                  isLarge: true,
+                  color: Theme.of(context).colorScheme.primary,
+                  icon: Icons.bedtime,
+                ),
               ),
             ),
 
@@ -249,21 +404,24 @@ class _HomePageState extends State<HomePage> {
             _sectionTitle("Ring"),
             ValueListenableBuilder<int>(
               valueListenable: RingService.instance.battery,
-              builder: (_, batt, __) => _infoCard(
-                "Battery",
-                "$batt",
-                suffix: "%",
-                isLarge: true,
-              ),
+              builder: (_, batt, __) {
+                final batteryColor = batt > 50
+                    ? Theme.of(context).colorScheme.primary
+                    : batt > 20
+                        ? Theme.of(context).colorScheme.onSurfaceVariant
+                        : Theme.of(context).colorScheme.error;
+                return _infoCard(
+                  "Battery",
+                  "$batt",
+                  suffix: "%",
+                  isLarge: true,
+                  color: batteryColor,
+                  icon: Icons.battery_charging_full,
+                );
+              },
             ),
 
-            const SizedBox(height: 32),
-
-            /// View More Button
-            CustomButton(
-              text: "View More Insights",
-              onPressed: () {},
-            ),
+            const SizedBox(height: 24),
           ],
         ),
       ),
@@ -283,5 +441,11 @@ class _HomePageState extends State<HomePage> {
         backgroundColor: Colors.green,
       ),
     );
+  }
+
+  Future<void> _disconnectDevice() async {
+    await RingService.instance.disconnect();
+    if (!mounted) return;
+    Navigator.pushNamedAndRemoveUntil(context, '/bluetooth', (_) => false);
   }
 }

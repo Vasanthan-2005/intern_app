@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
 import '../utils/validators.dart';
 import '../widgets/custom_button.dart';
 import '../widgets/custom_textfield.dart';
@@ -23,11 +25,10 @@ class _LoginPageState extends State<LoginPage> {
   Future<void> _onLogin() async {
     if (!_formKey.currentState!.validate()) return;
 
+    HapticFeedback.lightImpact();
     setState(() => _loading = true);
 
     try {
-      // Expecting AuthService.login to return a Map, like:
-      // { "message": "Login successful", "token": "...", ... }
       final Map<String, dynamic> msg = await AuthService.instance.login(
         email: emailController.text.trim(),
         password: passwordController.text.trim(),
@@ -35,7 +36,6 @@ class _LoginPageState extends State<LoginPage> {
 
       if (!mounted) return;
 
-      // ✅ Extract message safely from Map
       final String message = msg['message']?.toString() ?? 'Login successful';
 
       CustomSnackbar.show(
@@ -45,9 +45,11 @@ class _LoginPageState extends State<LoginPage> {
         textColor: Colors.white,
       );
 
-      // ✅ Navigate to Home after login success
-      Navigator.pushNamedAndRemoveUntil(context, '/bluetooth', (_) => false);
-
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        '/bluetooth',
+        (_) => false,
+      );
     } on AuthException catch (e) {
       if (!mounted) return;
       CustomSnackbar.show(
@@ -56,7 +58,7 @@ class _LoginPageState extends State<LoginPage> {
         backgroundColor: Colors.red,
         textColor: Colors.white,
       );
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       CustomSnackbar.show(
         context,
@@ -78,77 +80,124 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final size = MediaQuery.of(context).size;
+
     return Scaffold(
+      backgroundColor: theme.colorScheme.background,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
-          child: Form(
-            key: _formKey,
-            autovalidateMode: AutovalidateMode.onUserInteraction,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const SizedBox(height: 40),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0.9, end: 1.0),
+              duration: const Duration(milliseconds: 600),
+              curve: Curves.easeOutCubic,
+              builder: (context, scale, child) {
+                return Transform.scale(scale: scale, child: child);
+              },
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 420),
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surface,
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.08),
+                      blurRadius: 24,
+                      offset: const Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: Form(
+                  key: _formKey,
+                  autovalidateMode: AutovalidateMode.disabled,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Logo
+                      Center(
+                        child: Image.asset(
+                          'assets/images/login.png',
+                          height: size.height * 0.18,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                      const SizedBox(height: 24),
 
-                // ✅ Logo / Image
-                Center(
-                  child: Image.asset(
-                    'assets/images/login.png',
-                    height: MediaQuery.of(context).size.height * 0.4,
-                    fit: BoxFit.contain,
+                      // Title
+                      Text(
+                        "Welcome Back",
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        "Login to continue using DePixel",
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 32),
+
+                      // Email
+                      CustomTextField(
+                        hintText: "Email address",
+                        controller: emailController,
+                        validator: Validators.email,
+                        keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.next,
+                      ),
+                      const SizedBox(height: 20),
+
+                      // Password
+                      CustomPasswordField(
+                        controller: passwordController,
+                        validator: Validators.password,
+                        textInputAction: TextInputAction.done,
+                        onFieldSubmitted: (_) => !_loading ? _onLogin() : null,
+                      ),
+
+                      // Forgot password
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () {
+                            // TODO: Navigate to forgot password
+                          },
+                          child: const Text("Forgot password?"),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Login Button
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 200),
+                        child: CustomButton(
+                          key: ValueKey(_loading),
+                          text: _loading ? "Logging in..." : "Login",
+                          onPressed: _loading ? null : _onLogin,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Signup
+                      TextButton(
+                        onPressed: () =>
+                            Navigator.pushNamed(context, '/signup'),
+                        child: const Text(
+                          "Don’t have an account? Sign up",
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 32),
-
-                // ✅ Title
-                const Text(
-                  "Login",
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // ✅ Email field
-                CustomTextField(
-                  hintText: "Enter your email",
-                  controller: emailController,
-                  validator: Validators.email,
-                  keyboardType: TextInputType.emailAddress,
-                  textInputAction: TextInputAction.next,
-                ),
-                const SizedBox(height: 16),
-
-                // ✅ Password field
-                CustomPasswordField(
-                  controller: passwordController,
-                  validator: Validators.password,
-                  textInputAction: TextInputAction.done,
-                  onFieldSubmitted: (_) =>
-                      !_loading ? _onLogin() : null, // Press enter to login
-                ),
-                const SizedBox(height: 24),
-
-                // ✅ Login button
-                CustomButton(
-                  text: _loading ? "Logging in..." : "Login",
-                  onPressed: _loading ? null : _onLogin,
-                ),
-                const SizedBox(height: 16),
-
-                // ✅ Signup button
-                CustomButton(
-                  text: "Signup",
-                  backgroundColor: Colors.grey[300],
-                  textColor: Colors.black,
-                  onPressed: () =>
-                      Navigator.pushNamed(context, '/signup'),
-                ),
-
-                const SizedBox(height: 40),
-              ],
+              ),
             ),
           ),
         ),
