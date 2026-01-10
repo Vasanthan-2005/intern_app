@@ -15,12 +15,32 @@ class LoginPage extends StatefulWidget {
   State<LoginPage> createState() => _LoginPageState();
 }
 
-class _LoginPageState extends State<LoginPage> {
+class _LoginPageState extends State<LoginPage>
+    with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
 
   bool _loading = false;
+
+  late final AnimationController _controller;
+  late final Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 450),
+    );
+    _scale = Tween(begin: 0.96, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: Curves.easeOutCubic,
+      ),
+    );
+    _controller.forward();
+  }
 
   Future<void> _onLogin() async {
     if (!_formKey.currentState!.validate()) return;
@@ -29,18 +49,16 @@ class _LoginPageState extends State<LoginPage> {
     setState(() => _loading = true);
 
     try {
-      final Map<String, dynamic> msg = await AuthService.instance.login(
+      final msg = await AuthService.instance.login(
         email: emailController.text.trim(),
         password: passwordController.text.trim(),
       );
 
       if (!mounted) return;
 
-      final String message = msg['message']?.toString() ?? 'Login successful';
-
       CustomSnackbar.show(
         context,
-        message,
+        msg['message']?.toString() ?? 'Login successful',
         backgroundColor: Colors.green,
         textColor: Colors.white,
       );
@@ -50,19 +68,11 @@ class _LoginPageState extends State<LoginPage> {
         '/bluetooth',
         (_) => false,
       );
-    } on AuthException catch (e) {
+    } catch (e) {
       if (!mounted) return;
       CustomSnackbar.show(
         context,
-        e.message,
-        backgroundColor: Colors.red,
-        textColor: Colors.white,
-      );
-    } catch (_) {
-      if (!mounted) return;
-      CustomSnackbar.show(
-        context,
-        "Unexpected error. Please try again.",
+        e.toString(),
         backgroundColor: Colors.red,
         textColor: Colors.white,
       );
@@ -73,6 +83,7 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   void dispose() {
+    _controller.dispose();
     emailController.dispose();
     passwordController.dispose();
     super.dispose();
@@ -81,38 +92,26 @@ class _LoginPageState extends State<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final size = MediaQuery.of(context).size;
 
     return Scaffold(
+      resizeToAvoidBottomInset: true, // ✅ IMPORTANT
       backgroundColor: theme.colorScheme.background,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0.9, end: 1.0),
-              duration: const Duration(milliseconds: 600),
-              curve: Curves.easeOutCubic,
-              builder: (context, scale, child) {
-                return Transform.scale(scale: scale, child: child);
-              },
+            physics: const ClampingScrollPhysics(),
+            child: ScaleTransition(
+              scale: _scale,
               child: Container(
                 constraints: const BoxConstraints(maxWidth: 420),
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
                   color: theme.colorScheme.surface,
                   borderRadius: BorderRadius.circular(24),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.08),
-                      blurRadius: 24,
-                      offset: const Offset(0, 12),
-                    ),
-                  ],
                 ),
                 child: Form(
                   key: _formKey,
-                  autovalidateMode: AutovalidateMode.disabled,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -121,7 +120,7 @@ class _LoginPageState extends State<LoginPage> {
                       Center(
                         child: Image.asset(
                           'assets/images/login.png',
-                          height: size.height * 0.18,
+                          height: 140, // FIXED HEIGHT → NO LAG
                           fit: BoxFit.contain,
                         ),
                       ),
@@ -131,17 +130,14 @@ class _LoginPageState extends State<LoginPage> {
                       Text(
                         "Welcome Back",
                         textAlign: TextAlign.center,
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
+                        style: theme.textTheme.headlineMedium
+                            ?.copyWith(fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 8),
                       Text(
                         "Login to continue using DePixel",
                         textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
+                        style: theme.textTheme.bodyMedium,
                       ),
                       const SizedBox(height: 32),
 
@@ -160,33 +156,30 @@ class _LoginPageState extends State<LoginPage> {
                         controller: passwordController,
                         validator: Validators.password,
                         textInputAction: TextInputAction.done,
-                        onFieldSubmitted: (_) => !_loading ? _onLogin() : null,
+                        onFieldSubmitted: (_) => _loading ? null : _onLogin(),
                       ),
+                      const SizedBox(height: 12),
 
                       // Forgot password
                       Align(
                         alignment: Alignment.centerRight,
                         child: TextButton(
                           onPressed: () {
-                            // TODO: Navigate to forgot password
+                            // TODO: Forgot password
                           },
                           child: const Text("Forgot password?"),
                         ),
                       ),
                       const SizedBox(height: 12),
 
-                      // Login Button
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 200),
-                        child: CustomButton(
-                          key: ValueKey(_loading),
-                          text: _loading ? "Logging in..." : "Login",
-                          onPressed: _loading ? null : _onLogin,
-                        ),
+                      // Login button
+                      CustomButton(
+                        text: _loading ? "Logging in..." : "Login",
+                        onPressed: _loading ? null : _onLogin,
                       ),
                       const SizedBox(height: 16),
 
-                      // Signup
+                      // Signup navigation
                       TextButton(
                         onPressed: () =>
                             Navigator.pushNamed(context, '/signup'),

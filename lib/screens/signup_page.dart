@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
 import '../utils/validators.dart';
 import '../widgets/custom_button.dart';
 import '../widgets/custom_textfield.dart';
@@ -8,12 +10,15 @@ import '../services/auth_service.dart';
 
 class SignupPage extends StatefulWidget {
   const SignupPage({super.key});
+
   @override
   State<SignupPage> createState() => _SignupPageState();
 }
 
-class _SignupPageState extends State<SignupPage> {
+class _SignupPageState extends State<SignupPage>
+    with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
+
   final firstNameController = TextEditingController();
   final lastNameController = TextEditingController();
   final emailController = TextEditingController();
@@ -23,8 +28,26 @@ class _SignupPageState extends State<SignupPage> {
   String selectedCountryCode = "+91";
   bool _loading = false;
 
+  late final AnimationController _controller;
+  late final Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 450),
+    );
+    _scale = Tween(begin: 0.96, end: 1.0).animate(
+      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+    );
+    _controller.forward();
+  }
+
   Future<void> _onSignup() async {
     if (!_formKey.currentState!.validate()) return;
+
+    HapticFeedback.lightImpact();
     setState(() => _loading = true);
 
     try {
@@ -48,7 +71,11 @@ class _SignupPageState extends State<SignupPage> {
 
       await Future.delayed(const Duration(seconds: 2));
       if (mounted) {
-        Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          '/login',
+          (_) => false,
+        );
       }
     } catch (e) {
       if (!mounted) return;
@@ -65,6 +92,7 @@ class _SignupPageState extends State<SignupPage> {
 
   @override
   void dispose() {
+    _controller.dispose();
     firstNameController.dispose();
     lastNameController.dispose();
     emailController.dispose();
@@ -76,135 +104,125 @@ class _SignupPageState extends State<SignupPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final size = MediaQuery.of(context).size;
 
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       backgroundColor: theme.colorScheme.background,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 420),
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.08),
-                    blurRadius: 24,
-                    offset: const Offset(0, 12),
-                  ),
-                ],
-              ),
-              child: Form(
-                key: _formKey,
-                autovalidateMode: AutovalidateMode.disabled,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Logo
-                    Center(
-                      child: Image.asset(
-                        'assets/images/signup.png',
-                        height: size.height * 0.20,
-                        fit: BoxFit.contain,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-
-                    // Title
-                    Text(
-                      "Create Account",
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      "Sign up to get started with DePixel",
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 32),
-
-                    // First name + Last name
-                    Row(
-                      children: [
-                        Expanded(
-                          child: CustomTextField(
-                            hintText: "First name",
-                            controller: firstNameController,
-                            validator: (v) => v == null || v.isEmpty
-                                ? "Enter first name"
-                                : null,
-                            textInputAction: TextInputAction.next,
-                          ),
+            physics: const ClampingScrollPhysics(),
+            child: ScaleTransition(
+              scale: _scale,
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 420),
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surface,
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Logo
+                      Center(
+                        child: Image.asset(
+                          'assets/images/signup.png',
+                          height: 140, // FIXED HEIGHT → NO LAG
+                          fit: BoxFit.contain,
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: CustomTextField(
-                            hintText: "Last name",
-                            controller: lastNameController,
-                            validator: (v) => v == null || v.isEmpty
-                                ? "Enter last name"
-                                : null,
-                            textInputAction: TextInputAction.next,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
+                      ),
+                      const SizedBox(height: 24),
 
-                    // Email
-                    CustomTextField(
-                      hintText: "Email address",
-                      controller: emailController,
-                      validator: Validators.email,
-                      keyboardType: TextInputType.emailAddress,
-                      textInputAction: TextInputAction.next,
-                    ),
-                    const SizedBox(height: 20),
+                      // Title
+                      Text(
+                        "Create Account",
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.headlineMedium
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        "Sign up to get started with DePixel",
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: 32),
 
-                    // Country code + phone
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.surfaceVariant,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: theme.colorScheme.onSurfaceVariant
-                                    .withOpacity(0.1),
-                                width: 1,
-                              ),
+                      // First + Last name
+                      Row(
+                        children: [
+                          Expanded(
+                            child: CustomTextField(
+                              hintText: "First name",
+                              controller: firstNameController,
+                              validator: (v) => v == null || v.isEmpty
+                                  ? "Enter first name"
+                                  : null,
+                              textInputAction: TextInputAction.next,
                             ),
-                            child: DropdownButton<String>(
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: CustomTextField(
+                              hintText: "Last name",
+                              controller: lastNameController,
+                              validator: (v) => v == null || v.isEmpty
+                                  ? "Enter last name"
+                                  : null,
+                              textInputAction: TextInputAction.next,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+
+                      // Email
+                      CustomTextField(
+                        hintText: "Email address",
+                        controller: emailController,
+                        validator: Validators.email,
+                        keyboardType: TextInputType.emailAddress,
+                        textInputAction: TextInputAction.next,
+                      ),
+                      const SizedBox(height: 20),
+
+                      // Country code + phone (OVERFLOW FIXED)
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: DropdownButtonFormField<String>(
                               value: selectedCountryCode,
-                              underline: const SizedBox(),
-                              isExpanded: true,
-                              dropdownColor: theme.colorScheme.surface,
-                              style: theme.textTheme.bodyMedium,
+                              isExpanded: true, // 🔥 FIX
+                              decoration: const InputDecoration(
+                                hintText: "Code",
+                              ),
                               items: const [
                                 DropdownMenuItem(
                                   value: "+91",
-                                  child: Text("+91 (IN)"),
+                                  child: Text(
+                                    "+91 (IN)",
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                                 DropdownMenuItem(
                                   value: "+1",
-                                  child: Text("+1 (US)"),
+                                  child: Text(
+                                    "+1 (US)",
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                                 DropdownMenuItem(
                                   value: "+44",
-                                  child: Text("+44 (UK)"),
+                                  child: Text(
+                                    "+44 (UK)",
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               ],
                               onChanged: (v) {
@@ -214,50 +232,46 @@ class _SignupPageState extends State<SignupPage> {
                               },
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 4,
-                          child: CustomTextField(
-                            hintText: "Phone number",
-                            controller: phoneController,
-                            validator: Validators.phone,
-                            keyboardType: TextInputType.phone,
-                            textInputAction: TextInputAction.next,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 4,
+                            child: CustomTextField(
+                              hintText: "Phone number",
+                              controller: phoneController,
+                              validator: Validators.phone,
+                              keyboardType: TextInputType.phone,
+                              textInputAction: TextInputAction.next,
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
 
-                    // Password
-                    CustomPasswordField(
-                      controller: passwordController,
-                      validator: Validators.password,
-                      textInputAction: TextInputAction.done,
-                      onFieldSubmitted: (_) => !_loading ? _onSignup() : null,
-                    ),
-                    const SizedBox(height: 32),
+                      // Password
+                      CustomPasswordField(
+                        controller: passwordController,
+                        validator: Validators.password,
+                        textInputAction: TextInputAction.done,
+                        onFieldSubmitted: (_) => _loading ? null : _onSignup(),
+                      ),
+                      const SizedBox(height: 32),
 
-                    // Signup Button
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 200),
-                      child: CustomButton(
-                        key: ValueKey(_loading),
+                      // Signup button
+                      CustomButton(
                         text: _loading ? "Creating account..." : "Sign Up",
                         onPressed: _loading ? null : _onSignup,
                       ),
-                    ),
-                    const SizedBox(height: 16),
+                      const SizedBox(height: 16),
 
-                    // Go to Login
-                    TextButton(
-                      onPressed: () => Navigator.pushNamed(context, '/login'),
-                      child: const Text(
-                        "Already have an account? Login",
+                      // Go to Login
+                      TextButton(
+                        onPressed: () => Navigator.pushNamed(context, '/login'),
+                        child: const Text(
+                          "Already have an account? Login",
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
