@@ -10,7 +10,10 @@ import 'screens/details_page.dart';
 import 'screens/bluetooth_connect_page.dart';
 import 'screens/root_page.dart';
 import 'screens/sleep_page.dart';
-import 'screens/sleep_page_with_nav.dart';
+
+import 'screens/forgot_password_page.dart';
+import 'screens/activity_page.dart';
+import 'screens/fitness_goals_page.dart';
 import 'services/auth_service.dart'; // 👈 Added for token loading
 
 Future<void> main() async {
@@ -37,17 +40,21 @@ class DePixelApp extends StatelessWidget {
       routes: {
         '/': (context) => const LandingPage(),
         '/login': (context) => const LoginPage(),
+        '/forgot-password': (context) => const ForgotPasswordPage(),
         '/signup': (context) => const SignupPage(),
+        '/activity': (context) => const ActivityPage(),
+        '/fitness_goals': (context) => const FitnessGoalsPage(),
         '/bluetooth': (context) => const BluetoothConnectPage(),
         '/sleep': (context) {
-          final device = ModalRoute.of(context)?.settings.arguments as BluetoothDevice?;
+          final device =
+              ModalRoute.of(context)?.settings.arguments as BluetoothDevice?;
           return SleepPage(device: device);
         },
 
         // 👇 Updated to handle passed arguments safely
         '/details': (context) {
-          final args =
-          ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+          final args = ModalRoute.of(context)?.settings.arguments
+              as Map<String, dynamic>?;
           return DetailsPage(args: args);
         },
       },
@@ -59,12 +66,7 @@ class DePixelApp extends StatelessWidget {
             builder: (context) => RootPage(device: device),
           );
         }
-        if (settings.name == '/sleep-with-nav') {
-          final device = settings.arguments as BluetoothDevice;
-          return MaterialPageRoute(
-            builder: (context) => SleepPageWithNav(device: device),
-          );
-        }
+
         return null;
       },
     );

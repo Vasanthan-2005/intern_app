@@ -151,7 +151,8 @@ class _ProfilePageState extends State<ProfilePage> {
           errorMsg = 'Invalid data format. Please check your inputs.';
         } else if (errorString.contains('User not found')) {
           errorMsg = 'User not found. Please log in again.';
-        } else if (errorString.contains('Failed to store') || errorString.contains('Failed to update')) {
+        } else if (errorString.contains('Failed to store') ||
+            errorString.contains('Failed to update')) {
           errorMsg = 'Unable to save. Please check your inputs and try again.';
         } else if (errorString.contains('timed out')) {
           errorMsg = 'Request timed out. Please check your connection.';
@@ -483,7 +484,7 @@ class _ProfilePageState extends State<ProfilePage> {
                               ),
                             ),
                             child: CircleAvatar(
-                              radius: 36,
+                              radius: 46,
                               backgroundImage: _selectedImageFile != null
                                   ? FileImage(_selectedImageFile!)
                                   : (_profilePictureUrl != null &&
@@ -784,7 +785,7 @@ class _ProfilePageState extends State<ProfilePage> {
                                     .onSurfaceVariant,
                               ),
                               onTap: () {
-                                Navigator.pushNamed(context, "/setgoals");
+                                Navigator.pushNamed(context, "/fitness_goals");
                               },
                             ),
                           ],

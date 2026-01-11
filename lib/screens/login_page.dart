@@ -176,7 +176,7 @@ class _LoginPageState extends State<LoginPage>
                         alignment: Alignment.centerRight,
                         child: TextButton(
                           onPressed: () {
-                            // TODO: Forgot password
+                            Navigator.pushNamed(context, '/forgot-password');
                           },
                           child: const Text("Forgot password?"),
                         ),

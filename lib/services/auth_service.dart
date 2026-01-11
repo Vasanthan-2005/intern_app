@@ -28,6 +28,8 @@ class AuthService {
   String? _accessToken;
   String? _refreshToken;
 
+  String? get accessToken => _accessToken; // 👈 Expose getter
+
   // ----------------------
   // TEST CONNECTION (for debugging)
   // ----------------------
@@ -433,6 +435,80 @@ class AuthService {
     } catch (e) {
       if (debug) print("❌ updateProfile error: $e");
       throw AuthException("Failed to update profile: ${e.toString()}");
+    }
+  }
+
+  // ----------------------
+  // FORGOT PASSWORD
+  // ----------------------
+  Future<void> forgotPassword(String email) async {
+    final url = Uri.parse("$baseUrl/auth/forgot-password");
+
+    try {
+      final response = await http
+          .post(
+            url,
+            headers: {
+              "Content-Type": "application/json",
+              "Accept": "application/json",
+            },
+            body: jsonEncode({"email": email}),
+          )
+          .timeout(defaultTimeout);
+
+      final data = _parse(response);
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return;
+      }
+
+      throw _handleError(response, data, fallback: "Failed to send reset link");
+    } on TimeoutException {
+      throw AuthException("Request timed out. Please try again.");
+    } catch (e) {
+      if (debug) print("❌ forgotPassword error: $e");
+      if (e is AuthException) rethrow;
+      throw AuthException(e.toString());
+    }
+  }
+
+  // ----------------------
+  // RESET PASSWORD
+  // ----------------------
+  Future<void> resetPassword({
+    required String token,
+    required String newPassword,
+  }) async {
+    final url = Uri.parse("$baseUrl/auth/reset-password");
+
+    try {
+      final response = await http
+          .post(
+            url,
+            headers: {
+              "Content-Type": "application/json",
+              "Accept": "application/json",
+            },
+            body: jsonEncode({
+              "token": token,
+              "new_password": newPassword,
+            }),
+          )
+          .timeout(defaultTimeout);
+
+      final data = _parse(response);
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return;
+      }
+
+      throw _handleError(response, data, fallback: "Failed to reset password");
+    } on TimeoutException {
+      throw AuthException("Request timed out. Please try again.");
+    } catch (e) {
+      if (debug) print("❌ resetPassword error: $e");
+      if (e is AuthException) rethrow;
+      throw AuthException(e.toString());
     }
   }
 

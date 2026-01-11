@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'package:shared_preferences/shared_preferences.dart'; // 👈 Added for persistence
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import '../utils/calorie_calculator.dart';
 
 class RingService {
   RingService._privateConstructor();
@@ -15,9 +17,31 @@ class RingService {
   final ValueNotifier<String> deviceName = ValueNotifier("Unknown Device");
   final ValueNotifier<int> heartRate = ValueNotifier(0);
   final ValueNotifier<int> steps = ValueNotifier(0);
+  final ValueNotifier<double> calories =
+      ValueNotifier(0.0); // 👈 Added calories
   final ValueNotifier<int> sleepScore = ValueNotifier(0);
   final ValueNotifier<int> battery = ValueNotifier(0);
   final ValueNotifier<String> statusMessage = ValueNotifier("Disconnected");
+
+  // 👇 Added Step Goal
+  final ValueNotifier<int> stepGoal = ValueNotifier(5000);
+
+  // User stats for calorie calculation (defaults)
+  int _userWeight = 70;
+  int _userHeight = 170;
+
+  void updateUserStats({required int weight, required int height}) {
+    _userWeight = weight;
+    _userHeight = height;
+    // Recalculate if we have steps
+    if (steps.value > 0) {
+      calories.value = CalorieCalculator.calculateCalories(
+        steps: steps.value,
+        weightKg: _userWeight,
+        heightCm: _userHeight,
+      );
+    }
+  }
 
   /// Little-endian unsigned integer parser:
   /// - 1 byte -> uint8
@@ -80,20 +104,30 @@ class RingService {
         // 👟 Steps Service — now supports multi-byte values (uint16/uint32 little-endian)
         for (var c in service.characteristics) {
           final charId = c.uuid.toString().toLowerCase();
-          if (charId.contains("a44550d8") ||
-              charId.contains("a44550d8-2ad9-40ee-b37b-78bd13bb1a05")) {
+          if (charId.contains("2acf") ||
+              charId.contains("00002acf-0000-1000-8000-00805f9b34fb")) {
             await c.setNotifyValue(true);
             _stepsSub?.cancel();
             _stepsSub = c.lastValueStream.listen((value) {
               if (value.isNotEmpty) {
                 // Debug raw bytes so you can confirm encoding e.g. [232,3] for 1000
                 debugPrint("👟 Steps raw bytes (dec): $value");
-                final hex = value.map((b) => b.toRadixString(16).padLeft(2, '0')).join(' ');
+                final hex = value
+                    .map((b) => b.toRadixString(16).padLeft(2, '0'))
+                    .join(' ');
                 debugPrint("👟 Steps raw bytes (hex): $hex");
 
                 // Parse using little-endian helper
                 int stepVal = _parseUintLittleEndian(value);
                 steps.value = stepVal;
+
+                // Calculate calories
+                calories.value = CalorieCalculator.calculateCalories(
+                  steps: stepVal,
+                  weightKg: _userWeight,
+                  heightCm: _userHeight,
+                );
+
                 debugPrint("👟 Ring Steps: $stepVal");
               }
             });
@@ -103,8 +137,8 @@ class RingService {
         // 💤 Sleep Service — unchanged (single-byte assumed)
         for (var c in service.characteristics) {
           final charId = c.uuid.toString().toLowerCase();
-          if (charId.contains("aa98b34c") ||
-              charId.contains("aa98b34c-dd9f-4073-bbcc-1f433e625e82")) {
+          if (charId.contains("2b42") ||
+              charId.contains("00002b42-0000-1000-8000-00805f9b34fb")) {
             await c.setNotifyValue(true);
             _sleepSub?.cancel();
             _sleepSub = c.lastValueStream.listen((value) {
@@ -172,6 +206,27 @@ class RingService {
       statusMessage.value = "Disconnected";
     } catch (e) {
       debugPrint("RingService disconnect error: $e");
+    }
+  }
+
+  // 👇 Goal Management
+  Future<void> loadGoal() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedGoal = prefs.getInt('step_goal') ?? 5000;
+      stepGoal.value = savedGoal;
+    } catch (e) {
+      debugPrint("Error loading goal: $e");
+    }
+  }
+
+  Future<void> updateGoal(int newGoal) async {
+    stepGoal.value = newGoal;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('step_goal', newGoal);
+    } catch (e) {
+      debugPrint("Error saving goal: $e");
     }
   }
 }

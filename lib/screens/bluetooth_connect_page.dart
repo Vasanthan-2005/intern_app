@@ -1,13 +1,32 @@
-import 'dart:async'; // Added for Timer
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import '../widgets/custom_button.dart';
 import '../widgets/custom_snackbar.dart';
 import '../services/bluetooth_helper.dart';
-import '../config/devices.dart'; // ✅ import whitelist
+import '../config/devices.dart';
 import '../widgets/radar_animation.dart';
 import '../services/auth_service.dart';
+
+// Helper class for vector math
+class Vector2 {
+  double x;
+  double y;
+  Vector2(this.x, this.y);
+
+  double get length => sqrt(x * x + y * y);
+
+  Vector2 normalized() {
+    double l = length;
+    if (l == 0) return Vector2(0, 0);
+    return Vector2(x / l, y / l);
+  }
+
+  Vector2 operator +(Vector2 other) => Vector2(x + other.x, y + other.y);
+  Vector2 operator -(Vector2 other) => Vector2(x - other.x, y - other.y);
+  Vector2 operator *(double scalar) => Vector2(x * scalar, y * scalar);
+}
 
 class BluetoothConnectPage extends StatefulWidget {
   const BluetoothConnectPage({super.key});
@@ -16,28 +35,143 @@ class BluetoothConnectPage extends StatefulWidget {
   State<BluetoothConnectPage> createState() => _BluetoothConnectPageState();
 }
 
-class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
+class _BluetoothConnectPageState extends State<BluetoothConnectPage>
+    with SingleTickerProviderStateMixin {
   bool _scanning = false;
-  bool _showStillScanningMessage = false; // To show "Still scanning..."
+  bool _showStillScanningMessage = false;
   final List<ScanResult> _devicesList = [];
   bool _checkingProfile = true;
   bool _profileComplete = false;
-  Timer? _scanningTimer; // Timer for the 10s check
+  Timer? _scanningTimer;
+
+  // Animation controller for smooth position updates
+  late AnimationController _layoutController;
+  // Store target positions (normalized -1 to 1) for each device ID
+  final Map<String, Vector2> _devicePositions = {};
+
+  // Configuration for radar physics
+  static const double _centerExclusionRadius =
+      0.35; // Keep center clear (relative to radar radius)
+  static const double _maxPlacementRadius =
+      0.75; // Stay inside outer rings (relative to radar radius)
+  static const double _deviceCollisionRadius =
+      0.15; // Approximate size of device icon (relative)
+
+  final Random _random = Random();
 
   @override
   void initState() {
     super.initState();
     _checkProfileCompletion();
+
+    // Continuous layout simulation loop
+    _layoutController =
+        AnimationController(vsync: this, duration: const Duration(seconds: 1))
+          ..repeat();
+    _layoutController.addListener(_updateLayoutPhysics);
   }
 
   @override
   void dispose() {
+    _layoutController.dispose();
     _scanningTimer?.cancel();
-    // Stop scanning when leaving the page to prevent background resource usage
     if (_scanning) {
       FlutterBluePlus.stopScan();
     }
     super.dispose();
+  }
+
+  void _updateLayoutPhysics() {
+    if (_devicesList.isEmpty) return;
+
+    bool changed = false;
+    final ids = _devicesList.map((d) => d.device.id.toString()).toList();
+
+    // Physics simulation step
+    // We run a few iterations per frame to stabilize faster
+    for (int iter = 0; iter < 5; iter++) {
+      for (int i = 0; i < ids.length; i++) {
+        String idA = ids[i];
+        if (!_devicePositions.containsKey(idA)) continue;
+
+        Vector2 posA = _devicePositions[idA]!;
+        Vector2 force = Vector2(0, 0);
+
+        // 1. Repulsion from other devices
+        for (int j = 0; j < ids.length; j++) {
+          if (i == j) continue;
+          String idB = ids[j];
+          if (!_devicePositions.containsKey(idB)) continue;
+
+          Vector2 posB = _devicePositions[idB]!;
+          Vector2 diff = posA - posB;
+          double dist = diff.length;
+
+          // Minimum acceptable distance
+          double minDist = _deviceCollisionRadius * 2.0;
+
+          if (dist < minDist) {
+            double forceMag =
+                (minDist - dist) / minDist; // stronger when closer
+            // Add some jitter to break symmetry if exactly on top
+            if (dist < 0.001) {
+              diff = Vector2(
+                  _random.nextDouble() - 0.5, _random.nextDouble() - 0.5);
+              dist = diff.length;
+            }
+            force = force + (diff.normalized() * forceMag * 0.05);
+          }
+        }
+
+        // 2. Boundary constraints (Force field)
+        double currentR = posA.length;
+
+        // Push out from center
+        if (currentR < _centerExclusionRadius) {
+          Vector2 dir = posA.normalized();
+          double strength = (_centerExclusionRadius - currentR) * 0.1;
+          force = force + (dir * strength);
+        }
+
+        // Push in from edge
+        if (currentR > _maxPlacementRadius) {
+          Vector2 dir = posA.normalized();
+          double strength = (currentR - _maxPlacementRadius) * 0.1;
+          force = force - (dir * strength);
+        }
+
+        // Apply force
+        if (force.length > 0) {
+          _devicePositions[idA] = posA + force;
+          changed = true;
+        }
+
+        // Hard clamp logic to ensure absolutely no boundary violation at end of step
+        // Re-read position after force application
+        Vector2 finalPos = _devicePositions[idA]!;
+        double finalR = finalPos.length;
+
+        if (finalR < 0.001) {
+          // Handle exactly zero case
+          finalPos = Vector2(0, _centerExclusionRadius);
+          finalR = _centerExclusionRadius;
+        }
+
+        if (finalR < _centerExclusionRadius) {
+          finalPos = finalPos.normalized() * _centerExclusionRadius;
+          _devicePositions[idA] = finalPos;
+          changed = true;
+        } else if (finalR > _maxPlacementRadius) {
+          finalPos = finalPos.normalized() * _maxPlacementRadius;
+          _devicePositions[idA] = finalPos;
+          changed = true;
+        }
+      }
+    }
+
+    if (changed && mounted) {
+      setState(() {});
+    }
   }
 
   Future<void> _checkProfileCompletion() async {
@@ -50,7 +184,6 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
         });
 
         if (!isComplete) {
-          // Profile is not complete, redirect to Details page
           try {
             final userData = await AuthService.instance.me();
             if (!mounted) return;
@@ -88,6 +221,21 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
     }
   }
 
+  void _initializePosition(String deviceId) {
+    if (!_devicePositions.containsKey(deviceId)) {
+      // Find a random angle
+      double theta = _random.nextDouble() * 2 * pi;
+      // Find a random radius within safe zone
+      // sqrt() for uniform area distribution
+      double rMin = _centerExclusionRadius;
+      double rMax = _maxPlacementRadius;
+      double r = sqrt(
+          _random.nextDouble() * (rMax * rMax - rMin * rMin) + rMin * rMin);
+
+      _devicePositions[deviceId] = Vector2(r * cos(theta), r * sin(theta));
+    }
+  }
+
   Future<void> _toggleScan() async {
     if (_scanning) {
       await _stopScan();
@@ -111,7 +259,6 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
     }
   }
 
-  /// Start scanning
   Future<void> _startScan() async {
     if (!_profileComplete) {
       CustomSnackbar.show(
@@ -140,19 +287,13 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
       _scanning = true;
       _showStillScanningMessage = false;
       _devicesList.clear();
+      _devicePositions.clear();
     });
 
-    // Start scanning without timeout (continuous)
-    // Note: Some Android devices might stop scanning after 30 mins, but for this use case
-    // "indefinitely" usually means until user stops or a reasonable long time.
-    // androidUsesFineLocation: true is default and required for newer Androids
     await FlutterBluePlus.startScan(
         timeout: null, androidUsesFineLocation: true);
 
-    // Cancel previous timer if any
     _scanningTimer?.cancel();
-
-    // Set timer for 10 seconds to show "Still scanning..." message if no devices found
     _scanningTimer = Timer(const Duration(seconds: 10), () {
       if (mounted && _scanning && _devicesList.isEmpty) {
         setState(() {
@@ -167,16 +308,15 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
             .map((uuid) => uuid.toString().toLowerCase())
             .toList();
 
-        // ✅ Only allow devices that match our whitelist
         if (advertisedUuids
             .any((uuid) => AllowedDevices.serviceUuids.contains(uuid))) {
-          // Deduplication logic
           if (!_devicesList.any((d) => d.device.id == r.device.id)) {
+            // Assign initial position
+            _initializePosition(r.device.id.toString());
+
             if (mounted) {
               setState(() {
                 _devicesList.add(r);
-                // If we found a device, we can hide the "Still scanning" message if it was shown
-                // or prevent it from showing if it hasn't popped up yet (though req says show if NO devices found)
                 _showStillScanningMessage = false;
               });
             }
@@ -199,10 +339,9 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
     });
   }
 
-  /// Connect to device and go to RootPage (with bottom nav)
   Future<void> _connectToDevice(ScanResult result) async {
     try {
-      await _stopScan(); // Stop scanning before connecting
+      await _stopScan();
 
       final displayName = result.advertisementData.localName.isNotEmpty
           ? result.advertisementData.localName
@@ -228,6 +367,33 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
     }
   }
 
+  void _onBack() {
+    Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+  }
+
+  // Helper to convert internal positions for RadarAnimation blips
+  List<RadarBlip> _getBlipsForRadar() {
+    List<RadarBlip> blips = [];
+    for (var device in _devicesList) {
+      String id = device.device.id.toString();
+      if (_devicePositions.containsKey(id)) {
+        Vector2 pos = _devicePositions[id]!;
+        // Convert to polar
+        double angle = atan2(pos.y, pos.x);
+        double dist = pos.length;
+        // Normalize angle to 0..2PI
+        if (angle < 0) angle += 2 * pi;
+
+        blips.add(RadarBlip(
+          angle: angle,
+          distance: dist,
+          color: Theme.of(context).colorScheme.primary,
+        ));
+      }
+    }
+    return blips;
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_checkingProfile) {
@@ -242,223 +408,250 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage> {
     }
 
     final size = MediaQuery.of(context).size;
-    double radarRadius = size.width * 0.35;
 
-    return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.background,
-      appBar: AppBar(
-        leading: BackButton(
-          color: Theme.of(context).textTheme.titleLarge?.color,
-        ),
-        title: Text(
-          "Connect Device",
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
-        centerTitle: false,
+    // We base the radar coordinate system on the size of the radar image
+    // The radar animation widget takes a size.
+    // The image inside RadarAnimation is typically size.width * 0.85
+    double radarSize = size.width * 0.9;
+    double radarRadius = radarSize / 2;
+
+    return PopScope(
+      canPop: false,
+      onPopInvoked: (didPop) {
+        if (didPop) return;
+        _onBack();
+      },
+      child: Scaffold(
         backgroundColor: Theme.of(context).colorScheme.background,
-        elevation: 0,
-      ),
-      body: Column(
-        children: [
-          // ✅ Message banner (No devices found / Still scanning)
-          if (_showStillScanningMessage && _devicesList.isEmpty)
-            TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0.0, end: 1.0),
-              duration: const Duration(milliseconds: 500),
-              curve: Curves.easeOutCubic,
-              builder: (context, opacity, child) {
-                return Opacity(
-                  opacity: opacity,
-                  child: Transform.translate(
-                    offset: Offset(0, -20 * (1 - opacity)),
-                    child: child,
-                  ),
-                );
-              },
-              child: Container(
-                width: double.infinity,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                decoration: BoxDecoration(
-                  color: Theme.of(context)
-                      .colorScheme
-                      .surfaceVariant, // Changed to neutral/info color instead of error
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .onSurfaceVariant
-                        .withOpacity(0.2),
-                    width: 1,
-                  ),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.info_outline,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      size: 16,
+        appBar: AppBar(
+          leading: IconButton(
+            icon: Icon(Icons.arrow_back,
+                color: Theme.of(context).textTheme.titleLarge?.color),
+            onPressed: _onBack,
+          ),
+          title: Text(
+            "Connect Device",
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          centerTitle: false,
+          backgroundColor: Theme.of(context).colorScheme.background,
+          elevation: 0,
+        ),
+        body: Column(
+          children: [
+            if (_showStillScanningMessage && _devicesList.isEmpty)
+              TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0.0, end: 1.0),
+                duration: const Duration(milliseconds: 500),
+                curve: Curves.easeOutCubic,
+                builder: (context, opacity, child) {
+                  return Opacity(
+                    opacity: opacity,
+                    child: Transform.translate(
+                      offset: Offset(0, -20 * (1 - opacity)),
+                      child: child,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        "No devices found. Still scanning...",
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                              fontSize: 11,
-                            ),
+                  );
+                },
+                child: Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  margin:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceVariant,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .onSurfaceVariant
+                          .withOpacity(0.2),
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.info_outline,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        size: 16,
                       ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-          // ✅ Radar + devices
-          Expanded(
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                RadarAnimation(
-                  animate: _scanning,
-                  size: size.width * 0.85,
-                  blips: _devicesList.asMap().entries.map((entry) {
-                    int index = entry.key;
-                    double angle = (2 * pi / _devicesList.length) * index;
-                    // Distance from center (0.0 to 1.0) - place devices at ~75% of radius
-                    return RadarBlip(
-                      angle: angle,
-                      distance: 0.75,
-                      color: Theme.of(context).colorScheme.primary,
-                    );
-                  }).toList(),
-                  child: Image.asset("assets/images/ring_center.png",
-                      width: size.width * 0.85),
-                ),
-                if (_devicesList.isNotEmpty)
-                  ..._devicesList.asMap().entries.map((entry) {
-                    int index = entry.key;
-                    ScanResult result = entry.value;
-
-                    final displayName =
-                        result.advertisementData.localName.isNotEmpty
-                            ? result.advertisementData.localName
-                            : (result.device.name.isNotEmpty
-                                ? result.device.name
-                                : "DePixel Device");
-
-                    double angle = (2 * pi / _devicesList.length) * index;
-                    double radius = radarRadius * 0.8;
-                    double x = (size.width / 2) + radius * cos(angle) - 20;
-                    double y = (size.height / 2.5) + radius * sin(angle) - 20;
-
-                    return Positioned(
-                      left: x,
-                      top: y,
-                      child: TweenAnimationBuilder<double>(
-                        duration: const Duration(milliseconds: 500),
-                        tween: Tween(begin: 0.0, end: 1.0),
-                        builder: (context, value, child) {
-                          return Opacity(
-                            opacity: value,
-                            child: child,
-                          );
-                        },
-                        child: GestureDetector(
-                          onTap: () => _connectToDevice(result),
-                          child: Column(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color:
-                                        Theme.of(context).colorScheme.primary,
-                                    width: 2,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          "No devices found. Still scanning...",
+                          style:
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                    fontSize: 11,
                                   ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .primary
-                                          .withOpacity(0.3),
-                                      blurRadius: 12,
-                                      spreadRadius: 2,
-                                    ),
-                                  ],
-                                ),
-                                child: Image.asset(
-                                    "assets/images/ring_small.png",
-                                    height: 36),
-                              ),
-                              const SizedBox(height: 4),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: Theme.of(context).colorScheme.surface,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  displayName,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
                         ),
                       ),
-                    );
-                  }),
-              ],
-            ),
-          ),
-
-          // ✅ Scan button
-          Padding(
-            padding: const EdgeInsets.all(20.0),
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0.0, end: 1.0),
-              duration: const Duration(milliseconds: 600),
-              curve: Curves.easeOutCubic,
-              builder: (context, opacity, child) {
-                return Opacity(
-                  opacity: opacity,
-                  child: Transform.translate(
-                    offset: Offset(0, 20 * (1 - opacity)),
-                    child: child,
+                    ],
                   ),
-                );
-              },
-              child: SizedBox(
-                width: double.infinity,
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 200),
-                  child: CustomButton(
-                    key: ValueKey(_scanning),
-                    text: _scanning
-                        ? "Stop Scan"
-                        : "Start Scan", // Changed text logic
-                    onPressed: _toggleScan, // Toggles now
-                    // Optional: Change button style/color when scanning if desired
+                ),
+              ),
+
+            // Radar + devices
+            Expanded(
+              child: Stack(
+                alignment: Alignment.center,
+                clipBehavior: Clip.none,
+                children: [
+                  RadarAnimation(
+                    animate: _scanning,
+                    size: radarSize,
+                    blips: _getBlipsForRadar(),
+                    child: Image.asset("assets/images/ring_center.png",
+                        width: size.width * 0.85),
+                  ),
+
+                  // Render device icons based on calculated positions
+                  // We center the stack at (0,0) conceptually by using Alignment.center
+                  if (_devicesList.isNotEmpty)
+                    ..._devicesList.map((result) {
+                      String id = result.device.id.toString();
+                      if (!_devicePositions.containsKey(id))
+                        return const SizedBox.shrink();
+
+                      Vector2 pos =
+                          _devicePositions[id]!; // -1 to 1 normalized range
+
+                      // Convert normalized (-1..1) to pixels
+                      // pos is normalized relative to radarRadius (0..1 magnitude)
+                      // x = pos.x * radarRadius
+                      double dx = pos.x * radarRadius;
+                      double dy = pos.y * radarRadius;
+
+                      final displayName =
+                          result.advertisementData.localName.isNotEmpty
+                              ? result.advertisementData.localName
+                              : (result.device.name.isNotEmpty
+                                  ? result.device.name
+                                  : "DePixel Device");
+
+                      // We use AnimatedAlign or AnimatedPositioned?
+                      // Since we are in a Stack with Alignment.center, we can use Transform.translate
+                      // wrapped in AnimatedContainer/Builder or just rely on the physics loop calling setState
+                      // which will act as the animation frame.
+                      // The physics loop runs at 60fps (repeat listener), so strict Transform is best.
+
+                      return Transform.translate(
+                        offset: Offset(dx, dy),
+                        child: TweenAnimationBuilder<double>(
+                          // Initial fade in
+                          duration: const Duration(milliseconds: 300),
+                          tween: Tween(begin: 0.0, end: 1.0),
+                          builder: (context, value, child) {
+                            return Opacity(
+                              opacity: value,
+                              child: child,
+                            );
+                          },
+                          child: GestureDetector(
+                            onTap: () => _connectToDevice(result),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color:
+                                          Theme.of(context).colorScheme.primary,
+                                      width: 2,
+                                    ),
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .background,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary
+                                            .withOpacity(0.3),
+                                        blurRadius: 12,
+                                        spreadRadius: 2,
+                                      ),
+                                    ],
+                                  ),
+                                  child: Image.asset(
+                                      "assets/images/ring_small.png",
+                                      height: 36),
+                                ),
+                                const SizedBox(height: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        Theme.of(context).colorScheme.surface,
+                                    borderRadius: BorderRadius.circular(8),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withOpacity(0.1),
+                                        blurRadius: 4,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Text(
+                                    displayName,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                ],
+              ),
+            ),
+
+            Padding(
+              padding: const EdgeInsets.all(20.0),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0.0, end: 1.0),
+                duration: const Duration(milliseconds: 600),
+                curve: Curves.easeOutCubic,
+                builder: (context, opacity, child) {
+                  return Opacity(
+                    opacity: opacity,
+                    child: Transform.translate(
+                      offset: Offset(0, 20 * (1 - opacity)),
+                      child: child,
+                    ),
+                  );
+                },
+                child: SizedBox(
+                  width: double.infinity,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    child: CustomButton(
+                      key: ValueKey(_scanning),
+                      text: _scanning ? "Stop Scan" : "Start Scan",
+                      onPressed: _toggleScan,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

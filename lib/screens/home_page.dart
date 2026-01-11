@@ -38,7 +38,7 @@ class _HomePageState extends State<HomePage> {
           if (!mounted) return;
           final userId = u['user_id'] ?? u['id'];
           final verificationToken = u['verification_token'] ?? u['token'];
-          
+
           Navigator.pushNamedAndRemoveUntil(
             context,
             '/details',
@@ -181,9 +181,9 @@ class _HomePageState extends State<HomePage> {
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
                 color: Theme.of(context).colorScheme.surface,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(35),
               ),
-              child: Image.asset("assets/images/ring_logo.png", height: 24),
+              child: Image.asset("assets/images/ring_logo.png", height: 34),
             ),
             const SizedBox(width: 12),
             // Show device name from RingService (fallback to discovered device name or ID)
@@ -254,6 +254,8 @@ class _HomePageState extends State<HomePage> {
             Row(
               children: [
                 Container(
+                  width: 56,
+                  height: 56,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     border: Border.all(
@@ -264,9 +266,41 @@ class _HomePageState extends State<HomePage> {
                       width: 1,
                     ),
                   ),
-                  child: const CircleAvatar(
-                    radius: 28,
-                    backgroundImage: AssetImage("assets/images/profile.png"),
+                  child: ClipOval(
+                    child: (user != null &&
+                            user!['profile_picture_url'] != null &&
+                            user!['profile_picture_url'].toString().isNotEmpty)
+                        ? Image.network(
+                            user!['profile_picture_url'],
+                            fit: BoxFit.cover,
+                            loadingBuilder: (context, child, loadingProgress) {
+                              if (loadingProgress == null) return child;
+                              return Container(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .surfaceVariant,
+                                child: const Center(
+                                  child: SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                            errorBuilder: (context, error, stackTrace) {
+                              return Image.asset(
+                                "assets/images/profile.png",
+                                fit: BoxFit.cover,
+                              );
+                            },
+                          )
+                        : Image.asset(
+                            "assets/images/profile.png",
+                            fit: BoxFit.cover,
+                          ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -392,14 +426,17 @@ class _HomePageState extends State<HomePage> {
                 ),
                 const SizedBox(width: 16),
                 Expanded(
-                  child: ValueListenableBuilder<int>(
-                    valueListenable: RingService.instance.steps,
-                    builder: (_, s, __) => _infoCard(
-                      "Steps",
-                      "$s",
-                      isLarge: true,
-                      color: Theme.of(context).colorScheme.primary,
-                      icon: Icons.directions_walk,
+                  child: GestureDetector(
+                    onTap: () => Navigator.pushNamed(context, '/activity'),
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: RingService.instance.steps,
+                      builder: (_, s, __) => _infoCard(
+                        "Steps",
+                        "$s",
+                        isLarge: true,
+                        color: Theme.of(context).colorScheme.primary,
+                        icon: Icons.directions_walk,
+                      ),
                     ),
                   ),
                 ),
