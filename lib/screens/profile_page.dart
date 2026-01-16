@@ -463,7 +463,19 @@ class _ProfilePageState extends State<ProfilePage> {
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
                         ),
-                        const SizedBox(width: 48),
+                        IconButton(
+                          icon: Icon(
+                            Icons.settings,
+                            color: Theme.of(context).colorScheme.onSurface,
+                          ),
+                          onPressed: () {
+                             Navigator.pushNamed(
+                                context, 
+                                '/settings', 
+                                arguments: null, 
+                             );
+                          },
+                        ),
                       ],
                     ),
                     const SizedBox(height: 24),
@@ -755,8 +767,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
                     const SizedBox(height: 24),
 
-                    // Health Goals Card
-                    Card(
+                      Card(
                       elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
@@ -794,6 +805,8 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
 
                     const SizedBox(height: 16),
+
+
 
                     // Data Sync Card
                     Card(

@@ -145,145 +145,109 @@ class _RadarPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = math.min(size.width, size.height) / 2;
 
-    // Draw concentric circles (grid lines)
-    _drawConcentricRings(canvas, center, radius);
+    // 1. Draw static outer circle (very faint)
+    final outerRingPaint = Paint()
+      ..color = color.withOpacity(0.05)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+    canvas.drawCircle(center, radius, outerRingPaint);
 
-    // Draw pulsing rings
-    _drawPulsingRings(canvas, center, radius);
+    // 2. Draw rotating segment instead of sweep beam
+    _drawRotatingSegment(canvas, center, radius);
 
-    // Draw rotating sweep beam
-    _drawSweepBeam(canvas, center, radius);
+    // 3. Draw subtle pulse
+    _drawBreathingPulse(canvas, center, radius);
 
-    // Draw radar blips (detected devices)
+    // 4. Draw blips (found devices)
     _drawBlips(canvas, center, radius);
   }
 
-  void _drawConcentricRings(Canvas canvas, Offset center, double radius) {
-    final paint = Paint()
-      ..color = color.withOpacity(0.15)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
+  void _drawRotatingSegment(Canvas canvas, Offset center, double radius) {
+    // A thin arc that rotates around the edge
+    final angle = animation.value * 2 * math.pi;
 
-    // Draw 3 concentric circles
-    for (int i = 1; i <= 3; i++) {
-      final circleRadius = radius * (i / 4);
-      canvas.drawCircle(center, circleRadius, paint);
-    }
-
-    // Draw cross lines (radar grid)
-    paint.strokeWidth = 0.5;
-    canvas.drawLine(
-      Offset(center.dx - radius, center.dy),
-      Offset(center.dx + radius, center.dy),
-      paint,
-    );
-    canvas.drawLine(
-      Offset(center.dx, center.dy - radius),
-      Offset(center.dx, center.dy + radius),
-      paint,
-    );
-  }
-
-  void _drawPulsingRings(Canvas canvas, Offset center, double radius) {
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.0;
-
-    // Draw 3 pulsing rings
-    for (int i = 0; i < 3; i++) {
-      final ringValue = (animation.value + (i * 0.33)) % 1.0;
-      final ringRadius = radius * 0.3 * ringValue;
-      final opacity = (1.0 - ringValue).clamp(0.0, 1.0);
-
-      paint.color = color.withOpacity(opacity * 0.4);
-      if (ringRadius < radius) {
-        canvas.drawCircle(center, ringRadius, paint);
-      }
-    }
-  }
-
-  void _drawSweepBeam(Canvas canvas, Offset center, double radius) {
-    // Rotate sweep beam based on animation (360 degrees)
-    final sweepAngle = animation.value * 2 * math.pi;
-
-    // Create sweep beam path (pie slice)
-    final sweepPaint = Paint()
-      ..style = PaintingStyle.fill
-      ..color = color.withOpacity(0.15);
-
-    // Draw main sweep beam (60 degree arc)
-    final sweepPath = Path()
-      ..moveTo(center.dx, center.dy)
-      ..lineTo(
-        center.dx + radius * math.cos(sweepAngle),
-        center.dy + radius * math.sin(sweepAngle),
-      )
-      ..arcToPoint(
-        Offset(
-          center.dx + radius * math.cos(sweepAngle + math.pi / 6),
-          center.dy + radius * math.sin(sweepAngle + math.pi / 6),
-        ),
-        radius: Radius.circular(radius),
-        clockwise: true,
-      )
-      ..close();
-
-    canvas.drawPath(sweepPath, sweepPaint);
-
-    // Draw sweep beam leading edge with gradient effect
-    final edgePaint = Paint()
+    // We draw the arc manually to match gradient rotation
+    // Or just draw a stroked circle with a gradient sweep
+    // Let's do the arc
+    
+    // We can just draw a circle with the sweep gradient if we want a continuous tail
+    // But we want a "segment".
+    
+    // Simpler approach: Draw a stroked arc that rotates
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(angle);
+    
+    final arcRect = Rect.fromCircle(center: Offset.zero, radius: radius);
+    final arcPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3.0
-      ..color = color.withOpacity(0.6);
-
-    canvas.drawLine(
-      center,
-      Offset(
-        center.dx + radius * math.cos(sweepAngle + math.pi / 12),
-        center.dy + radius * math.sin(sweepAngle + math.pi / 12),
-      ),
-      edgePaint,
-    );
-
-    // Draw center point
-    final centerPaint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-    canvas.drawCircle(center, 4, centerPaint);
+      ..strokeCap = StrokeCap.round
+      ..shader = SweepGradient(
+        colors: [
+           color.withOpacity(0.0),
+           color.withOpacity(0.5),
+           color,
+        ],
+        stops: const [0.0, 0.5, 1.0],
+        startAngle: math.pi, // tail starts 180 deg back?
+        endAngle: 2 * math.pi, // ends at 0 (effectively 360)
+        transform: const GradientRotation(0), 
+      ).createShader(arcRect);
+      
+    // Draw the "active" part of the scanner ring
+    canvas.drawArc(arcRect, math.pi, math.pi, false, arcPaint);
+    
+    canvas.restore();
   }
 
-  void _drawBlips(Canvas canvas, Offset center, double radius) {
-    if (blips.isEmpty) return;
+  void _drawBreathingPulse(Canvas canvas, Offset center, double radius) {
+    // A single circle that breathes in/out slightly or opacity changes
+    // Let's make it a ring that expands endlessly from center (ripple)
+    // Minimalist: just one ripple
+    
+    final value = animation.value;
+    final pulseRadius = radius * value;
+    final opacity = (1.0 - value).clamp(0.0, 1.0);
+    
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..color = color.withOpacity(opacity * 0.3);
 
-    for (final blip in blips) {
-      // Calculate blip position based on angle and distance
-      final blipX = center.dx + radius * blip.distance * math.cos(blip.angle);
-      final blipY = center.dy + radius * blip.distance * math.sin(blip.angle);
-      final blipPosition = Offset(blipX, blipY);
-
-      // Draw pulsing blip (larger circle with glow)
-      final blipAnimation = (animation.value * 2) % 1.0;
-      final blipRadius = 8 + (4 * math.sin(blipAnimation * math.pi));
-
-      // Outer glow
-      final glowPaint = Paint()
-        ..color = blip.color.withOpacity(0.3)
-        ..style = PaintingStyle.fill;
-      canvas.drawCircle(blipPosition, blipRadius + 4, glowPaint);
-
-      // Inner blip
-      final blipPaint = Paint()
-        ..color = blip.color
-        ..style = PaintingStyle.fill;
-      canvas.drawCircle(blipPosition, blipRadius, blipPaint);
-
-      // Blip center dot
-      final dotPaint = Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.fill;
-      canvas.drawCircle(blipPosition, 3, dotPaint);
+    if (pulseRadius < radius) {
+      canvas.drawCircle(center, pulseRadius, paint);
     }
   }
+
+  // Blips visualization (dots on the radar)
+  void _drawBlips(Canvas canvas, Offset center, double radius) {
+      // ... same logic but cleaner style ... 
+     if (blips.isEmpty) return;
+
+    for (final blip in blips) {
+      final blipX = center.dx + radius * blip.distance * math.cos(blip.angle);
+      final blipY = center.dy + radius * blip.distance * math.sin(blip.angle);
+      
+      // Clean filled dot
+      final paint = Paint()
+        ..color = blip.color
+        ..style = PaintingStyle.fill;
+        
+      canvas.drawCircle(Offset(blipX, blipY), 4, paint);
+      
+      // Ring around it
+      final ringPaint = Paint()
+        ..color = blip.color.withOpacity(0.5)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1;
+        
+      canvas.drawCircle(Offset(blipX, blipY), 8, ringPaint);
+    }
+  }
+
+  // Removed unused methods to keep file clean
+
 
   @override
   bool shouldRepaint(_RadarPainter oldDelegate) {

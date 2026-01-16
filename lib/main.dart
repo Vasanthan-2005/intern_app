@@ -14,15 +14,16 @@ import 'screens/sleep_page.dart';
 import 'screens/forgot_password_page.dart';
 import 'screens/activity_page.dart';
 import 'screens/fitness_goals_page.dart';
+import 'screens/settings_page.dart';
 import 'services/auth_service.dart'; // 👈 Added for token loading
+import 'services/theme_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Load saved tokens asynchronously (non-blocking) to reduce startup time
-  AuthService.instance.loadTokens().catchError((_) {
-    // Silently handle errors during token loading
-  });
+  // Load saved tokens asynchronously (await here if we want to block splash)
+  await AuthService.instance.loadTokens();
+  await ThemeService.instance.loadTheme();
 
   runApp(const DePixelApp());
 }
@@ -32,43 +33,55 @@ class DePixelApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'DePixel',
-      theme: AppTheme.dark,
-      debugShowCheckedModeBanner: false,
-      initialRoute: '/',
-      routes: {
-        '/': (context) => const LandingPage(),
-        '/login': (context) => const LoginPage(),
-        '/forgot-password': (context) => const ForgotPasswordPage(),
-        '/signup': (context) => const SignupPage(),
-        '/activity': (context) => const ActivityPage(),
-        '/fitness_goals': (context) => const FitnessGoalsPage(),
-        '/bluetooth': (context) => const BluetoothConnectPage(),
-        '/sleep': (context) {
-          final device =
-              ModalRoute.of(context)?.settings.arguments as BluetoothDevice?;
-          return SleepPage(device: device);
-        },
-
-        // 👇 Updated to handle passed arguments safely
-        '/details': (context) {
-          final args = ModalRoute.of(context)?.settings.arguments
-              as Map<String, dynamic>?;
-          return DetailsPage(args: args);
-        },
-      },
-      // 👇 Keeps dynamic Bluetooth connection route logic
-      onGenerateRoute: (settings) {
-        if (settings.name == '/home') {
-          final device = settings.arguments as BluetoothDevice;
-          return MaterialPageRoute(
-            builder: (context) => RootPage(device: device),
-          );
-        }
-
-        return null;
-      },
+    return AnimatedBuilder(
+      animation: ThemeService.instance,
+      builder: (context, _) {
+        return MaterialApp(
+          title: 'DePixel',
+          theme: AppTheme.light,
+          darkTheme: AppTheme.dark,
+          themeMode: ThemeService.instance.themeMode,
+          debugShowCheckedModeBanner: false,
+          initialRoute: '/',
+          routes: {
+            '/': (context) => const LandingPage(),
+            '/login': (context) => const LoginPage(),
+            '/signup': (context) => const SignupPage(),
+            '/bluetooth': (context) => const BluetoothConnectPage(),
+            '/sleep': (context) {
+              final device = ModalRoute.of(context)?.settings.arguments as BluetoothDevice?;
+              return SleepPage(device: device);
+            },
+    
+            // 👇 Updated to handle passed arguments safely
+            '/details': (context) {
+              final args =
+              ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+              return DetailsPage(args: args);
+            },
+            '/settings': (context) {
+               final device = ModalRoute.of(context)?.settings.arguments as BluetoothDevice?;
+               return SettingsPage(device: device);
+            },
+          },
+          // 👇 Keeps dynamic Bluetooth connection route logic
+          onGenerateRoute: (settings) {
+            if (settings.name == '/home') {
+              final device = settings.arguments as BluetoothDevice;
+              return MaterialPageRoute(
+                builder: (context) => RootPage(device: device),
+              );
+            }
+            if (settings.name == '/sleep-with-nav') {
+              final device = settings.arguments as BluetoothDevice;
+              return MaterialPageRoute(
+                builder: (context) => SleepPageWithNav(device: device),
+              );
+            }
+            return null;
+          },
+        );
+      }
     );
   }
 }

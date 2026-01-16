@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class AuthException implements Exception {
   final String message;
@@ -17,16 +18,23 @@ class AuthService {
   static final instance = AuthService._();
 
   // Base URL for your backend
-  static const String baseUrl = "http://192.168.86.5:8081";
+  static const String baseUrl = "http://192.168.0.27:8080";
 
   // Configurable timeout used for network calls (30s default)
   static const Duration defaultTimeout = Duration(seconds: 30);
 
   // Turn on for verbose console logs during development
-  static const bool debug = false; // Set to true for debugging
+  static const bool debug = true; // Set to true for debugging
+
+  // Secure Storage
+  final _storage = const FlutterSecureStorage();
+  static const String _keyAccessToken = 'access_token';
+  static const String _keyRefreshToken = 'refresh_token';
+  static const String _keyProfileComplete = 'is_profile_complete'; // New key
 
   String? _accessToken;
   String? _refreshToken;
+  bool _localProfileComplete = false; // Local memory cache
 
   String? get accessToken => _accessToken; // 👈 Expose getter
 
@@ -51,18 +59,44 @@ class AuthService {
   // ----------------------
   // TOKEN MANAGEMENT
   // ----------------------
+  
+  bool get isLoggedIn => _accessToken != null && _accessToken!.isNotEmpty;
+
   Future<void> _saveTokens(String access, String refresh) async {
     _accessToken = access;
     _refreshToken = refresh;
 
-    // TODO: Save tokens securely using flutter_secure_storage
-    if (debug)
-      print(
-          "🔐 Tokens cached (in-memory). Save to secure storage in production.");
+    await _storage.write(key: _keyAccessToken, value: access);
+    await _storage.write(key: _keyRefreshToken, value: refresh);
+
+    if (debug) print("🔐 Tokens saved to secure storage.");
+  }
+
+  Future<void> setProfileComplete(bool complete) async {
+    _localProfileComplete = complete;
+    await _storage.write(key: _keyProfileComplete, value: complete.toString());
+    if (debug) print("✅ Profile completion saved locally: $complete");
   }
 
   Future<void> loadTokens() async {
-    // TODO: Implement reading from secure storage and populate _accessToken/_refreshToken
+    try {
+      if (debug) print("💾 Loading tokens from storage...");
+      _accessToken = await _storage.read(key: _keyAccessToken);
+      _refreshToken = await _storage.read(key: _keyRefreshToken);
+      
+      final profileStr = await _storage.read(key: _keyProfileComplete);
+      _localProfileComplete = profileStr == 'true';
+
+      if (_accessToken != null) {
+        if (debug) print("✅ Tokens loaded successfully. Profile complete? $_localProfileComplete");
+      } else {
+        if (debug) print("ℹ️ No tokens found in storage.");
+      }
+    } catch (e) {
+      if (debug) print("❌ Error loading tokens: $e");
+      // On error (e.g. storage corruption), clear everything
+      await logout();
+    }
   }
 
   // ----------------------
@@ -270,6 +304,7 @@ class AuthService {
       final data = _parse(response);
 
       if (response.statusCode == 200 || response.statusCode == 201) {
+        await setProfileComplete(true);
         return data;
       }
 
@@ -421,6 +456,7 @@ class AuthService {
       final data = _parse(response);
 
       if (response.statusCode == 200 || response.statusCode == 201) {
+        await setProfileComplete(true);
         return data;
       }
 
@@ -607,17 +643,41 @@ class AuthService {
   Future<bool> isProfileComplete() async {
     try {
       final userData = await me();
-      final age = userData['age'];
+      // Check for age OR date_of_birth
+      // Backend might return date_of_birth instead of pre-calculated age
+      final hasAge = (userData['age'] != null) || (userData['date_of_birth'] != null && userData['date_of_birth'].toString().isNotEmpty);
+      
       final height = userData['height'];
       final weight = userData['weight'];
       final gender = userData['gender'];
 
+      if (debug) {
+        print("🔍 Checking profile completion. Full User Data: $userData");
+        print("🔍 Fields: Age/DOB=$hasAge, Height=$height, Weight=$weight, Gender=$gender");
+        print("🔍 Local Cache: $_localProfileComplete");
+      }
+
       // Profile is complete if all required fields are present and valid
-      return age != null &&
+      bool isDataComplete = hasAge &&
           height != null &&
           weight != null &&
           gender != null &&
           gender.toString().isNotEmpty;
+          
+      if (isDataComplete) {
+        // Sync local cache if backend confirms it
+        if (!_localProfileComplete) setProfileComplete(true);
+        return true;
+      }
+      
+      // Fallback: If backend is missing data (e.g. /auth/me doesn't return profile fields)
+      // but we know we completed it locally, return true.
+      if (_localProfileComplete) {
+        if (debug) print("⚠️ Backend missing fields, but trusting local cache.");
+        return true;
+      }
+      
+      return false;
     } catch (e) {
       // If we can't fetch user data, profile is not complete
       return false;
@@ -630,7 +690,8 @@ class AuthService {
   Future<void> logout() async {
     _accessToken = null;
     _refreshToken = null;
-    // TODO: Remove tokens from secure storage as well
+    await _storage.deleteAll();
+    if (debug) print("🔐 Tokens cleared from storage.");
   }
 
   // ----------------------

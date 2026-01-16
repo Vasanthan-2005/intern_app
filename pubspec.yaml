@@ -19,6 +19,9 @@ dependencies:
   flutter_blue_plus: ^1.30.4
   permission_handler: ^11.3.1
   image_picker: ^1.0.7
+  package_info_plus: ^8.0.0
+  mcumgr_flutter: ^0.7.1
+  file_picker: ^8.0.0
 
 dev_dependencies:
   flutter_test:
@@ -34,9 +37,8 @@ flutter:
 flutter_icons:
   android: true
   ios: true
-  image_path: "assets/images/app_icon.png"
+  image_path: "assets/images/app_icon_bw.png"
 
   # Android adaptive icon (VERY IMPORTANT)
-  adaptive_icon_background: "#0B1E2D"
-  adaptive_icon_foreground: "assets/images/app_icon.png"
-
+  adaptive_icon_background: "#000000"
+  adaptive_icon_foreground: "assets/images/app_icon_bw.png"

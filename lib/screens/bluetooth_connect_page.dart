@@ -177,37 +177,33 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage>
   Future<void> _checkProfileCompletion() async {
     try {
       final isComplete = await AuthService.instance.isProfileComplete();
+      
       if (mounted) {
         setState(() {
           _profileComplete = isComplete;
           _checkingProfile = false;
         });
 
+        // ⚠️ Only redirect if explicitly incomplete.
+        // We avoid aggressive redirects here to prevent loops.
+        // The user can't scan anyway if _profileComplete is false (scan button blocked)
         if (!isComplete) {
-          try {
-            final userData = await AuthService.instance.me();
-            if (!mounted) return;
-            final userId = userData['user_id'] ?? userData['id'];
-            final verificationToken =
-                userData['verification_token'] ?? userData['token'];
-
-            Navigator.pushNamedAndRemoveUntil(
+           // Optional: You could show a dialog instead of auto-redirecting to be less jarring
+           CustomSnackbar.show(
+              context, 
+              "Please complete your profile to use Bluetooth features.", 
+              backgroundColor: Colors.orange
+           );
+           
+           // If we REALLY need to redirect:
+           /*
+           Navigator.pushNamedAndRemoveUntil(
               context,
               '/details',
               (_) => false,
-              arguments: userId != null && verificationToken != null
-                  ? {
-                      'user_id': userId,
-                      'verification_token': verificationToken,
-                    }
-                  : null,
-            );
-          } catch (_) {
-            if (mounted) {
-              Navigator.pushNamedAndRemoveUntil(
-                  context, '/login', (_) => false);
-            }
-          }
+              // ... args
+           );
+           */
         }
       }
     } catch (e) {
@@ -216,7 +212,8 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage>
           _checkingProfile = false;
           _profileComplete = false;
         });
-        Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
+        // On error, let them stay but show error
+        CustomSnackbar.show(context, "Could not verify profile status", backgroundColor: Colors.red);
       }
     }
   }
@@ -496,129 +493,161 @@ class _BluetoothConnectPageState extends State<BluetoothConnectPage>
                 ),
               ),
 
-            // Radar + devices
+            // ✅ Radar + devices
             Expanded(
-              child: Stack(
-                alignment: Alignment.center,
-                clipBehavior: Clip.none,
-                children: [
-                  RadarAnimation(
-                    animate: _scanning,
-                    size: radarSize,
-                    blips: _getBlipsForRadar(),
-                    child: Image.asset("assets/images/ring_center.png",
-                        width: size.width * 0.85),
-                  ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final center = Offset(constraints.maxWidth / 2, constraints.maxHeight / 2);
+                  final radarSize = min(constraints.maxWidth, constraints.maxHeight) * 0.8;
+                  final scanRadius = radarSize / 2;
+                  
+                  return Stack(
+                    alignment: Alignment.center,
+                    clipBehavior: Clip.none, // Allow slight overflow for shadows/glows
+                    children: [
+                      RadarAnimation(
+                        animate: _scanning,
+                        size: radarSize,
+                        blips: _devicesList.asMap().entries.map((entry) {
+                          int index = entry.key;
+                           // Distribute blips evenly
+                          double angle = (2 * pi / (_devicesList.isEmpty ? 1 : _devicesList.length)) * index - (pi / 2);
+                          return RadarBlip(
+                            angle: angle,
+                            distance: 0.75, // Place at 75% of radius
+                            color: Theme.of(context).colorScheme.primary,
+                          );
+                        }).toList(),
+                        // Removed the static image as requested. Using a transparent placeholder
+                        // or we could put a central "hub" icon if desired, but user said "clean".
+                        child: Container(
+                           width: radarSize,
+                           height: radarSize,
+                           decoration: BoxDecoration(
+                             shape: BoxShape.circle,
+                             // Subtle gradient background for the radar area itself?
+                             // Or just keep it completely transparent for "Antigravity" feel.
+                             // Let's add a very subtle radial gradient to define the area without an "image"
+                             gradient: RadialGradient(
+                               colors: [
+                                 Theme.of(context).colorScheme.primary.withOpacity(0.05),
+                                 Theme.of(context).colorScheme.primary.withOpacity(0.0),
+                               ],
+                             ),
+                           ),
+                        ), 
+                      ),
+                      
+                      if (_devicesList.isNotEmpty)
+                        ..._devicesList.asMap().entries.map((entry) {
+                          int index = entry.key;
+                          ScanResult result = entry.value;
 
-                  // Render device icons based on calculated positions
-                  // We center the stack at (0,0) conceptually by using Alignment.center
-                  if (_devicesList.isNotEmpty)
-                    ..._devicesList.map((result) {
-                      String id = result.device.id.toString();
-                      if (!_devicePositions.containsKey(id))
-                        return const SizedBox.shrink();
+                          final displayName =
+                              result.advertisementData.localName.isNotEmpty
+                                  ? result.advertisementData.localName
+                                  : (result.device.name.isNotEmpty
+                                      ? result.device.name
+                                      : "DePixel Device");
 
-                      Vector2 pos =
-                          _devicePositions[id]!; // -1 to 1 normalized range
-
-                      // Convert normalized (-1..1) to pixels
-                      // pos is normalized relative to radarRadius (0..1 magnitude)
-                      // x = pos.x * radarRadius
-                      double dx = pos.x * radarRadius;
-                      double dy = pos.y * radarRadius;
-
-                      final displayName =
-                          result.advertisementData.localName.isNotEmpty
-                              ? result.advertisementData.localName
-                              : (result.device.name.isNotEmpty
-                                  ? result.device.name
-                                  : "DePixel Device");
-
-                      // We use AnimatedAlign or AnimatedPositioned?
-                      // Since we are in a Stack with Alignment.center, we can use Transform.translate
-                      // wrapped in AnimatedContainer/Builder or just rely on the physics loop calling setState
-                      // which will act as the animation frame.
-                      // The physics loop runs at 60fps (repeat listener), so strict Transform is best.
-
-                      return Transform.translate(
-                        offset: Offset(dx, dy),
-                        child: TweenAnimationBuilder<double>(
-                          // Initial fade in
-                          duration: const Duration(milliseconds: 300),
-                          tween: Tween(begin: 0.0, end: 1.0),
-                          builder: (context, value, child) {
-                            return Opacity(
-                              opacity: value,
-                              child: child,
-                            );
-                          },
-                          child: GestureDetector(
-                            onTap: () => _connectToDevice(result),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(8),
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color:
-                                          Theme.of(context).colorScheme.primary,
-                                      width: 2,
-                                    ),
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .background,
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .primary
-                                            .withOpacity(0.3),
-                                        blurRadius: 12,
-                                        spreadRadius: 2,
-                                      ),
-                                    ],
+                          // Angle: Start from top (-pi/2)
+                          double angle = (2 * pi / _devicesList.length) * index - (pi / 2);
+                          
+                          // Radius: Place them at specific distance
+                          double placementRadius = scanRadius * 0.75; 
+                          
+                          // Calculate position relative to Top-Left of Stack (0,0)
+                          // Center of stack is (center.dx, center.dy)
+                          // But Positioned works from left/top of the Stack.
+                          // We need to center the *widget* at that point.
+                          // Widget size is roughly 80x80 (icon + text). Let's assume 60px width for centering logic.
+                          
+                          double x = center.dx + placementRadius * cos(angle);
+                          double y = center.dy + placementRadius * sin(angle);
+                          
+                          return Positioned(
+                            left: x - 40, // Center horizontally (assuming width ~80)
+                            top: y - 40,  // Center vertically
+                            child: TweenAnimationBuilder<double>(
+                              duration: const Duration(milliseconds: 500),
+                              tween: Tween(begin: 0.0, end: 1.0),
+                              builder: (context, value, child) {
+                                return Opacity(
+                                  opacity: value,
+                                  child: Transform.scale(
+                                    scale: value,
+                                    child: child,
                                   ),
-                                  child: Image.asset(
-                                      "assets/images/ring_small.png",
-                                      height: 36),
-                                ),
-                                const SizedBox(height: 4),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color:
-                                        Theme.of(context).colorScheme.surface,
-                                    borderRadius: BorderRadius.circular(8),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: Colors.black.withOpacity(0.1),
-                                        blurRadius: 4,
-                                        offset: const Offset(0, 2),
-                                      ),
-                                    ],
-                                  ),
-                                  child: Text(
-                                    displayName,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
-                                        ?.copyWith(
-                                          fontWeight: FontWeight.w500,
+                                );
+                              },
+                              child: GestureDetector(
+                                onTap: () => _connectToDevice(result),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black, // High contrast bg for icon
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Theme.of(context).colorScheme.primary,
+                                          width: 1.5,
                                         ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .primary
+                                                .withOpacity(0.4),
+                                            blurRadius: 15,
+                                            spreadRadius: 2,
+                                          ),
+                                        ],
+                                      ),
+                                      child: Image.asset(
+                                          "assets/images/ring_small.png",
+                                          height: 32,
+                                          width: 32, 
+                                          color: Colors.white, // Ensure it's white as requested
+                                     ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Container(
+                                      constraints: const BoxConstraints(maxWidth: 100),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withOpacity(0.7),
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: Colors.white.withOpacity(0.1)
+                                        )
+                                      ),
+                                      child: Text(
+                                        displayName,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w600,
+                                              letterSpacing: 0.5,
+                                            ),
+                                        textAlign: TextAlign.center,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                ],
+                          );
+                        }),
+                    ],
+                  );
+                }
               ),
             ),
 

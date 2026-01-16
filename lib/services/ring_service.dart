@@ -2,17 +2,29 @@ import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart'; // 👈 Added for persistence
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'step_detector.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/calorie_calculator.dart';
 
 class RingService {
-  RingService._privateConstructor();
+  RingService._privateConstructor() {
+     _stepDetector = StepDetector(onStep: () {
+        steps.value += 1;
+        debugPrint("👟 Step Detected! Total: ${steps.value}");
+     });
+  }
   static final RingService instance = RingService._privateConstructor();
+  
+  late final StepDetector _stepDetector;
 
   BluetoothDevice? _device;
+  BluetoothDevice? get device => _device;
+
   StreamSubscription<List<int>>? _heartRateSub;
   StreamSubscription<List<int>>? _stepsSub;
   StreamSubscription<List<int>>? _sleepSub;
   StreamSubscription<List<int>>? _batterySub;
+  StreamSubscription<List<int>>? _imuSub;
 
   final ValueNotifier<String> deviceName = ValueNotifier("Unknown Device");
   final ValueNotifier<int> heartRate = ValueNotifier(0);
@@ -58,6 +70,17 @@ class RingService {
     }
     return val;
   }
+  
+  int _parseInt16(List<int> bytes, int offset) {
+    if (offset + 2 > bytes.length) return 0;
+    // Little endian int16
+    int val = bytes[offset] | (bytes[offset + 1] << 8);
+    // Sign extension for 16-bit
+    if ((val & 0x8000) != 0) {
+      val = val - 0x10000;
+    }
+    return val;
+  }
 
   Future<void> connectToDevice(BluetoothDevice device) async {
     _device = device;
@@ -66,6 +89,7 @@ class RingService {
     try {
       await device.connect(autoConnect: false);
       statusMessage.value = "Connected ✅";
+      await saveDeviceId(device.remoteId.toString());
 
       final services = await device.discoverServices();
       for (var service in services) {
@@ -91,7 +115,17 @@ class RingService {
               _heartRateSub?.cancel();
               _heartRateSub = c.lastValueStream.listen((value) {
                 if (value.isNotEmpty) {
-                  int bpm = value[0]; // uint8
+                  int bpm = 0;
+                  // Standard BLE Heart Rate (0x2A37):
+                  // Byte 0: Flags
+                  // Byte 1: BPM (if 8-bit flag is set)
+                  if (value.length >= 2) {
+                     bpm = value[1];
+                  } else {
+                     // Non-standard fallback: raw BPM
+                     bpm = value[0];
+                  }
+                  
                   heartRate.value = bpm;
                   statusMessage.value = "Heart Rate: $bpm bpm";
                   debugPrint("❤️ Ring BPM: $bpm");
@@ -99,6 +133,34 @@ class RingService {
               });
             }
           }
+        }
+
+        // 🚀 IMU Service (Custom) - Raw Accelerometer Data
+        // UUID: 121b4780... (from config/devices.dart)
+        if (service.uuid.toString().toLowerCase().contains("121b4780")) {
+           for (var c in service.characteristics) {
+              // Assume we use a specific char for IMU data, or just the first one in this custom service
+              await c.setNotifyValue(true);
+              _imuSub?.cancel();
+              _imuSub = c.lastValueStream.listen((value) {
+                 if (value.length >= 6) {
+                    // Expecting 3 x int16 (2 bytes each) = 6 bytes
+                    // Little-endian usually
+                    int xRaw = _parseInt16(value, 0);
+                    int yRaw = _parseInt16(value, 2);
+                    int zRaw = _parseInt16(value, 4);
+                    
+                    // Normalize to G (assuming +/- 4G range => 8192 counts/G)
+                    const double scale = 8192.0; 
+                    
+                    double x = xRaw / scale;
+                    double y = yRaw / scale;
+                    double z = zRaw / scale;
+                    
+                    _stepDetector.onSensorChanged(x, y, z);
+                 }
+              });
+           }
         }
 
         // 👟 Steps Service — now supports multi-byte values (uint16/uint32 little-endian)
@@ -110,7 +172,6 @@ class RingService {
             _stepsSub?.cancel();
             _stepsSub = c.lastValueStream.listen((value) {
               if (value.isNotEmpty) {
-                // Debug raw bytes so you can confirm encoding e.g. [232,3] for 1000
                 debugPrint("👟 Steps raw bytes (dec): $value");
                 final hex = value
                     .map((b) => b.toRadixString(16).padLeft(2, '0'))
@@ -168,7 +229,6 @@ class RingService {
               });
             } catch (e) {
               debugPrint("Battery notify failed: $e");
-              // fallback to one-time read
               try {
                 final val = await c.read();
                 if (val.isNotEmpty) battery.value = val[0];
@@ -185,6 +245,16 @@ class RingService {
     }
   }
 
+  Future<void> saveDeviceId(String id) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('last_device_id', id);
+  }
+
+  Future<String?> getLastDeviceId() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('last_device_id');
+  }
+
   Future<void> disconnect() async {
     try {
       await _heartRateSub?.cancel();
@@ -198,6 +268,9 @@ class RingService {
 
       await _batterySub?.cancel();
       _batterySub = null;
+      
+      await _imuSub?.cancel();
+      _imuSub = null;
 
       if (_device != null) {
         await _device!.disconnect();

@@ -2,16 +2,16 @@
 import 'package:flutter/material.dart';
 
 class AppTheme {
-  // Medical-grade color palette - neutral, professional, clinical
-  // Muted teal accent (desaturated, professional)
-  static const Color accentTeal = Color(0xFF5A9B8F);
-  static const Color accentTealLight = Color(0xFF7AB5A8);
+  // Antigravity Theme - Simplistic, Futuristic, High Contrast
+  // Neon Cyan for primary actions
+  static const Color accentTeal = Color(0xFF00E5FF); // Neon Cyan
+  static const Color accentTealLight = Color(0xFF80F0FF);
   
-  // Neutral dark greys (charcoal, slate, graphite)
-  static const Color darkBackground = Color(0xFF0F1419); // Deep charcoal
-  static const Color darkSurface = Color(0xFF1A1F26); // Slate
-  static const Color darkSurfaceVariant = Color(0xFF252B33); // Graphite
-  static const Color darkSurfaceElevated = Color(0xFF2D343C);
+  // Neutral dark greys (Deep Space)
+  static const Color darkBackground = Color(0xFF000000); // Pure Black
+  static const Color darkSurface = Color(0xFF121212); // Standard Dark Surface
+  static const Color darkSurfaceVariant = Color(0xFF1E1E1E);
+  static const Color darkSurfaceElevated = Color(0xFF2C2C2C);
   
   // Text colors - high contrast but not harsh
   static const Color darkOnSurface = Color(0xFFE8EAED); // Soft white
