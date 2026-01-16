@@ -352,7 +352,8 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ],
                   ),
-                  Container(
+                ),
+                Container(
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       border: Border.all(
@@ -440,8 +441,7 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 16),
+                  const SizedBox(width: 16),
                 Expanded(
                   child: GestureDetector(
                     onTap: () => Navigator.pushNamed(context, '/activity'),
@@ -498,9 +498,8 @@ class _HomePageState extends State<HomePage> {
               const SizedBox(height: 100), // Bottom padding
             ],
           ),
-        ),
-      ),
-    );
+        ), // SingleChildScrollView
+    ); // Scaffold
   }
 
   // Helper methods like _disconnectDevice and _logout can stay but are not used in UI directly

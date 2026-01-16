@@ -10,6 +10,7 @@ import 'screens/details_page.dart';
 import 'screens/bluetooth_connect_page.dart';
 import 'screens/root_page.dart';
 import 'screens/sleep_page.dart';
+import 'screens/sleep_page_with_nav.dart';
 
 import 'screens/forgot_password_page.dart';
 import 'screens/activity_page.dart';
