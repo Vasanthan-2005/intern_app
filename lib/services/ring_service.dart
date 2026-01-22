@@ -8,13 +8,16 @@ import '../utils/calorie_calculator.dart';
 
 class RingService {
   RingService._privateConstructor() {
-     _stepDetector = StepDetector(onStep: () {
-        steps.value += 1;
-        debugPrint("👟 Step Detected! Total: ${steps.value}");
-     });
+    _stepDetector = StepDetector(onStep: () {
+      // For in-app step detection (gyro), we just increment
+      steps.value += 1;
+      _saveLocalDailySteps(steps.value);
+      debugPrint("👟 Step Detected! Total: ${steps.value}");
+    });
+    loadDailySteps(); // Load initial steps
   }
   static final RingService instance = RingService._privateConstructor();
-  
+
   late final StepDetector _stepDetector;
 
   BluetoothDevice? _device;
@@ -70,7 +73,7 @@ class RingService {
     }
     return val;
   }
-  
+
   int _parseInt16(List<int> bytes, int offset) {
     if (offset + 2 > bytes.length) return 0;
     // Little endian int16
@@ -120,12 +123,12 @@ class RingService {
                   // Byte 0: Flags
                   // Byte 1: BPM (if 8-bit flag is set)
                   if (value.length >= 2) {
-                     bpm = value[1];
+                    bpm = value[1];
                   } else {
-                     // Non-standard fallback: raw BPM
-                     bpm = value[0];
+                    // Non-standard fallback: raw BPM
+                    bpm = value[0];
                   }
-                  
+
                   heartRate.value = bpm;
                   statusMessage.value = "Heart Rate: $bpm bpm";
                   debugPrint("❤️ Ring BPM: $bpm");
@@ -138,29 +141,29 @@ class RingService {
         // 🚀 IMU Service (Custom) - Raw Accelerometer Data
         // UUID: 121b4780... (from config/devices.dart)
         if (service.uuid.toString().toLowerCase().contains("121b4780")) {
-           for (var c in service.characteristics) {
-              // Assume we use a specific char for IMU data, or just the first one in this custom service
-              await c.setNotifyValue(true);
-              _imuSub?.cancel();
-              _imuSub = c.lastValueStream.listen((value) {
-                 if (value.length >= 6) {
-                    // Expecting 3 x int16 (2 bytes each) = 6 bytes
-                    // Little-endian usually
-                    int xRaw = _parseInt16(value, 0);
-                    int yRaw = _parseInt16(value, 2);
-                    int zRaw = _parseInt16(value, 4);
-                    
-                    // Normalize to G (assuming +/- 4G range => 8192 counts/G)
-                    const double scale = 8192.0; 
-                    
-                    double x = xRaw / scale;
-                    double y = yRaw / scale;
-                    double z = zRaw / scale;
-                    
-                    _stepDetector.onSensorChanged(x, y, z);
-                 }
-              });
-           }
+          for (var c in service.characteristics) {
+            // Assume we use a specific char for IMU data, or just the first one in this custom service
+            await c.setNotifyValue(true);
+            _imuSub?.cancel();
+            _imuSub = c.lastValueStream.listen((value) {
+              if (value.length >= 6) {
+                // Expecting 3 x int16 (2 bytes each) = 6 bytes
+                // Little-endian usually
+                int xRaw = _parseInt16(value, 0);
+                int yRaw = _parseInt16(value, 2);
+                int zRaw = _parseInt16(value, 4);
+
+                // Normalize to G (assuming +/- 4G range => 8192 counts/G)
+                const double scale = 8192.0;
+
+                double x = xRaw / scale;
+                double y = yRaw / scale;
+                double z = zRaw / scale;
+
+                _stepDetector.onSensorChanged(x, y, z);
+              }
+            });
+          }
         }
 
         // 👟 Steps Service — now supports multi-byte values (uint16/uint32 little-endian)
@@ -180,14 +183,7 @@ class RingService {
 
                 // Parse using little-endian helper
                 int stepVal = _parseUintLittleEndian(value);
-                steps.value = stepVal;
-
-                // Calculate calories
-                calories.value = CalorieCalculator.calculateCalories(
-                  steps: stepVal,
-                  weightKg: _userWeight,
-                  heightCm: _userHeight,
-                );
+                _handleRingSteps(stepVal);
 
                 debugPrint("👟 Ring Steps: $stepVal");
               }
@@ -268,7 +264,7 @@ class RingService {
 
       await _batterySub?.cancel();
       _batterySub = null;
-      
+
       await _imuSub?.cancel();
       _imuSub = null;
 
@@ -301,5 +297,56 @@ class RingService {
     } catch (e) {
       debugPrint("Error saving goal: $e");
     }
+  }
+
+  // --- Daily Steps Logic ---
+
+  Future<void> loadDailySteps() async {
+    final prefs = await SharedPreferences.getInstance();
+    final today = DateTime.now().toIso8601String().split('T')[0];
+    final lastDate = prefs.getString('last_step_date') ?? '';
+
+    if (today != lastDate) {
+      steps.value = 0;
+      await prefs.setString('last_step_date', today);
+      await prefs.setInt('daily_steps_accumulated', 0);
+    } else {
+      steps.value = prefs.getInt('daily_steps_accumulated') ?? 0;
+    }
+  }
+
+  Future<void> _handleRingSteps(int ringTotalSteps) async {
+    final prefs = await SharedPreferences.getInstance();
+    final today = DateTime.now().toIso8601String().split('T')[0];
+    final lastDate = prefs.getString('last_step_date') ?? '';
+    int baseline = prefs.getInt('step_baseline') ?? ringTotalSteps;
+
+    if (today != lastDate) {
+      baseline = ringTotalSteps;
+      await prefs.setString('last_step_date', today);
+      await prefs.setInt('step_baseline', baseline);
+    }
+
+    // If ring reset (e.g. at midnight)
+    if (ringTotalSteps < baseline) {
+      baseline = 0;
+      await prefs.setInt('step_baseline', 0);
+    }
+
+    int dailyCount = ringTotalSteps - baseline;
+    steps.value = dailyCount;
+    await prefs.setInt('daily_steps_accumulated', dailyCount);
+
+    // Calculate calories
+    calories.value = CalorieCalculator.calculateCalories(
+      steps: dailyCount,
+      weightKg: _userWeight,
+      heightCm: _userHeight,
+    );
+  }
+
+  Future<void> _saveLocalDailySteps(int count) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('daily_steps_accumulated', count);
   }
 }

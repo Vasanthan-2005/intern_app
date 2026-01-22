@@ -7,6 +7,7 @@ import '../widgets/custom_textfield.dart';
 import '../widgets/custom_password_field.dart';
 import '../widgets/custom_snackbar.dart';
 import '../services/auth_service.dart';
+import '../widgets/fingerprint_icon_widget.dart';
 
 class SignupPage extends StatefulWidget {
   const SignupPage({super.key});
@@ -153,15 +154,11 @@ class _SignupPageState extends State<SignupPage>
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Logo
-                      Center(
-                        child: Image.asset(
-                          'assets/images/signup.png',
-                          height: 140, // FIXED HEIGHT → NO LAG
-                          fit: BoxFit.contain,
-                        ),
+                      // Fingerprint Icon (Code-based, no image asset)
+                      const Center(
+                        child: FingerprintIconWidget(size: 100),
                       ),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 16),
 
                       // Title
                       Text(

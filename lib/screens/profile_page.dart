@@ -131,6 +131,12 @@ class _ProfilePageState extends State<ProfilePage> {
         // Reload profile to get latest data (including profile picture URL)
         await _loadProfile();
 
+        // Notify Home Page
+        if (mounted) {
+          AuthService.instance.userProfileNotifier.value =
+              await AuthService.instance.me();
+        }
+
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Profile updated successfully'),
@@ -469,11 +475,11 @@ class _ProfilePageState extends State<ProfilePage> {
                             color: Theme.of(context).colorScheme.onSurface,
                           ),
                           onPressed: () {
-                             Navigator.pushNamed(
-                                context, 
-                                '/settings', 
-                                arguments: null, 
-                             );
+                            Navigator.pushNamed(
+                              context,
+                              '/settings',
+                              arguments: null,
+                            );
                           },
                         ),
                       ],
@@ -767,7 +773,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
                     const SizedBox(height: 24),
 
-                      Card(
+                    Card(
                       elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
@@ -805,8 +811,6 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
 
                     const SizedBox(height: 16),
-
-
 
                     // Data Sync Card
                     Card(

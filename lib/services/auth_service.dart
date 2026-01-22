@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 class AuthException implements Exception {
   final String message;
@@ -17,8 +19,9 @@ class AuthService {
   AuthService._();
   static final instance = AuthService._();
 
-  // Base URL for your backend
-  static const String baseUrl = "http://192.168.0.27:8080";
+  // Base URL for your backend from .env
+  static String get baseUrl =>
+      dotenv.env['AUTH_BASE_URL'] ?? "http://192.168.86.4:8081";
 
   // Configurable timeout used for network calls (30s default)
   static const Duration defaultTimeout = Duration(seconds: 30);
@@ -37,6 +40,10 @@ class AuthService {
   bool _localProfileComplete = false; // Local memory cache
 
   String? get accessToken => _accessToken; // 👈 Expose getter
+
+  // Notifier to let Home Page/others know profile changed
+  final ValueNotifier<Map<String, dynamic>?> userProfileNotifier =
+      ValueNotifier(null);
 
   // ----------------------
   // TEST CONNECTION (for debugging)
@@ -59,7 +66,7 @@ class AuthService {
   // ----------------------
   // TOKEN MANAGEMENT
   // ----------------------
-  
+
   bool get isLoggedIn => _accessToken != null && _accessToken!.isNotEmpty;
 
   Future<void> _saveTokens(String access, String refresh) async {
@@ -83,12 +90,14 @@ class AuthService {
       if (debug) print("💾 Loading tokens from storage...");
       _accessToken = await _storage.read(key: _keyAccessToken);
       _refreshToken = await _storage.read(key: _keyRefreshToken);
-      
+
       final profileStr = await _storage.read(key: _keyProfileComplete);
       _localProfileComplete = profileStr == 'true';
 
       if (_accessToken != null) {
-        if (debug) print("✅ Tokens loaded successfully. Profile complete? $_localProfileComplete");
+        if (debug)
+          print(
+              "✅ Tokens loaded successfully. Profile complete? $_localProfileComplete");
       } else {
         if (debug) print("ℹ️ No tokens found in storage.");
       }
@@ -232,15 +241,21 @@ class AuthService {
         throw AuthException("Email not registered");
       }
 
-      // 🔍 Intercept "Invalid credentials" from backend (often 401/400)
-      // and map to "Email not registered" as requested by user.
+      if (response.statusCode == 401) {
+        throw AuthException("Incorrect password. Please try again.");
+      }
+
+      // 🔍 Intercept backend messages
       final msg = data["message"]?.toString().toLowerCase() ??
           data["error"]?.toString().toLowerCase() ??
           "";
 
-      if (msg.contains("invalid credentials") ||
-          msg.contains("user not found")) {
+      if (msg.contains("user not found")) {
         throw AuthException("Email not registered");
+      }
+
+      if (msg.contains("invalid credentials") || msg.contains("password")) {
+        throw AuthException("Incorrect password. Please try again.");
       }
 
       throw _handleError(response, data, fallback: "Login failed");
@@ -645,15 +660,18 @@ class AuthService {
       final userData = await me();
       // Check for age OR date_of_birth
       // Backend might return date_of_birth instead of pre-calculated age
-      final hasAge = (userData['age'] != null) || (userData['date_of_birth'] != null && userData['date_of_birth'].toString().isNotEmpty);
-      
+      final hasAge = (userData['age'] != null) ||
+          (userData['date_of_birth'] != null &&
+              userData['date_of_birth'].toString().isNotEmpty);
+
       final height = userData['height'];
       final weight = userData['weight'];
       final gender = userData['gender'];
 
       if (debug) {
         print("🔍 Checking profile completion. Full User Data: $userData");
-        print("🔍 Fields: Age/DOB=$hasAge, Height=$height, Weight=$weight, Gender=$gender");
+        print(
+            "🔍 Fields: Age/DOB=$hasAge, Height=$height, Weight=$weight, Gender=$gender");
         print("🔍 Local Cache: $_localProfileComplete");
       }
 
@@ -663,20 +681,21 @@ class AuthService {
           weight != null &&
           gender != null &&
           gender.toString().isNotEmpty;
-          
+
       if (isDataComplete) {
         // Sync local cache if backend confirms it
         if (!_localProfileComplete) setProfileComplete(true);
         return true;
       }
-      
+
       // Fallback: If backend is missing data (e.g. /auth/me doesn't return profile fields)
       // but we know we completed it locally, return true.
       if (_localProfileComplete) {
-        if (debug) print("⚠️ Backend missing fields, but trusting local cache.");
+        if (debug)
+          print("⚠️ Backend missing fields, but trusting local cache.");
         return true;
       }
-      
+
       return false;
     } catch (e) {
       // If we can't fetch user data, profile is not complete

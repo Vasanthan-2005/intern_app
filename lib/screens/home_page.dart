@@ -23,6 +23,17 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _checkProfileAndLoad();
+
+    // Listen for profile updates
+    AuthService.instance.userProfileNotifier.addListener(_onProfileUpdated);
+  }
+
+  void _onProfileUpdated() {
+    if (mounted) {
+      setState(() {
+        user = AuthService.instance.userProfileNotifier.value;
+      });
+    }
   }
 
   Future<void> _checkProfileAndLoad() async {
@@ -74,6 +85,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    AuthService.instance.userProfileNotifier.removeListener(_onProfileUpdated);
     RingService.instance.disconnect();
     super.dispose();
   }
@@ -90,7 +102,6 @@ class _HomePageState extends State<HomePage> {
       bool isLarge = false,
       Color? color,
       IconData? icon}) {
-    
     final primaryColor = color ?? Theme.of(context).colorScheme.primary;
 
     return AnimatedSwitcher(
@@ -100,7 +111,7 @@ class _HomePageState extends State<HomePage> {
         width: double.infinity,
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: Theme.of(context).cardTheme.color, 
+          color: Theme.of(context).cardTheme.color,
           borderRadius: BorderRadius.circular(24),
           border: Border.all(
             color: primaryColor.withOpacity(0.2),
@@ -140,26 +151,31 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(height: 12),
             RichText(
               text: TextSpan(
-               children: [
-                   TextSpan(
+                children: [
+                  TextSpan(
                     text: value,
                     style: TextStyle(
                       fontSize: isLarge ? 36 : 28,
                       fontWeight: FontWeight.bold,
                       color: Theme.of(context).textTheme.displayLarge?.color,
-                      fontFamily: Theme.of(context).textTheme.bodyLarge?.fontFamily,
+                      fontFamily:
+                          Theme.of(context).textTheme.bodyLarge?.fontFamily,
                       letterSpacing: -1.0,
                     ),
-                   ),
-                   if (suffix.isNotEmpty)
-                     TextSpan(
+                  ),
+                  if (suffix.isNotEmpty)
+                    TextSpan(
                       text: suffix,
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w500,
-                        color: Theme.of(context).textTheme.bodyMedium?.color?.withOpacity(0.5),
+                        color: Theme.of(context)
+                            .textTheme
+                            .bodyMedium
+                            ?.color
+                            ?.withOpacity(0.5),
                       ),
-                     ),
+                    ),
                 ],
               ),
             ),
@@ -347,101 +363,86 @@ class _HomePageState extends State<HomePage> {
                         style: TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.bold,
-                          color: Theme.of(context).textTheme.displayMedium?.color,
+                          color:
+                              Theme.of(context).textTheme.displayMedium?.color,
                         ),
                       ),
                     ],
                   ),
                 ),
-                Container(
+              ],
+            ),
+
+            const SizedBox(height: 30),
+
+            // Connection Status Pill
+            Center(
+              child: ValueListenableBuilder<String>(
+                valueListenable: RingService.instance.statusMessage,
+                builder: (_, status, __) {
+                  final isConnected =
+                      status.toLowerCase().contains('connected');
+                  final color = isConnected
+                      ? Theme.of(context).colorScheme.primary
+                      : Colors.redAccent;
+
+                  return Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: Theme.of(context).colorScheme.primary,
-                        width: 2,
-                      ),
-                      boxShadow: [
-                         BoxShadow(
-                           color: Theme.of(context).colorScheme.primary.withOpacity(0.3),
-                           blurRadius: 10,
-                         ),
+                      color: color.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: color.withOpacity(0.3)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                            isConnected
+                                ? Icons.bluetooth_connected
+                                : Icons.bluetooth_disabled,
+                            color: color,
+                            size: 16),
+                        const SizedBox(width: 8),
+                        Text(
+                          status.toUpperCase(),
+                          style: TextStyle(
+                            color: color,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.0,
+                          ),
+                        ),
                       ],
                     ),
-                    child: const CircleAvatar(
-                      radius: 24,
-                      backgroundImage: AssetImage("assets/images/profile.png"),
+                  );
+                },
+              ),
+            ),
+
+            const SizedBox(height: 30),
+
+            /// Activity Section (Heart Rate + Steps)
+            _sectionTitle("Overview"),
+            Row(
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    onTap: widget.onHeartRateTap,
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: RingService.instance.heartRate,
+                      builder: (_, bpm, __) => _infoCard(
+                        "Heart Rate",
+                        "$bpm",
+                        suffix: " bpm",
+                        isLarge: true,
+                        color: const Color(0xFFFF4081), // Neon Pink
+                        icon: Icons.monitor_heart_outlined,
+                      ),
                     ),
                   ),
-                ],
-              ),
-              
-              const SizedBox(height: 30),
-
-              // Connection Status Pill
-              Center(
-                child: ValueListenableBuilder<String>(
-                  valueListenable: RingService.instance.statusMessage,
-                  builder: (_, status, __) {
-                    final isConnected = status.toLowerCase().contains('connected');
-                    final color = isConnected 
-                        ? Theme.of(context).colorScheme.primary 
-                        : Colors.redAccent;
-                    
-                    return Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: color.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: color.withOpacity(0.3)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            isConnected ? Icons.bluetooth_connected : Icons.bluetooth_disabled, 
-                            color: color, 
-                            size: 16
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            status.toUpperCase(),
-                            style: TextStyle(
-                              color: color,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 1.0,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
                 ),
-              ),
-
-              const SizedBox(height: 30),
-
-              /// Activity Section (Heart Rate + Steps)
-              _sectionTitle("Overview"),
-              Row(
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: widget.onHeartRateTap,
-                      child: ValueListenableBuilder<int>(
-                        valueListenable: RingService.instance.heartRate,
-                        builder: (_, bpm, __) => _infoCard(
-                          "Heart Rate",
-                          "$bpm",
-                          suffix: " bpm",
-                          isLarge: true,
-                          color: const Color(0xFFFF4081), // Neon Pink
-                          icon: Icons.monitor_heart_outlined,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
+                const SizedBox(width: 16),
                 Expanded(
                   child: GestureDetector(
                     onTap: () => Navigator.pushNamed(context, '/activity'),
@@ -462,55 +463,217 @@ class _HomePageState extends State<HomePage> {
 
             const SizedBox(height: 24),
 
-              /// Sleep & Battery Row
-              Row(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: widget.onSleepTap ?? () => Navigator.pushNamed(context, '/sleep', arguments: widget.device),
-                        child: ValueListenableBuilder<int>(
-                          valueListenable: RingService.instance.sleepScore,
-                          builder: (_, score, __) => _infoCard(
-                            "Sleep Score",
-                            "$score",
-                            color: const Color(0xFF7C4DFF), // Deep Purple
-                            icon: Icons.bedtime_outlined,
-                          ),
-                        ),
+            /// Sleep & Battery Row
+            Row(
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    onTap: widget.onSleepTap ??
+                        () => Navigator.pushNamed(context, '/sleep',
+                            arguments: widget.device),
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: RingService.instance.sleepScore,
+                      builder: (_, score, __) => _infoCard(
+                        "Sleep Score",
+                        "$score",
+                        color: const Color(0xFF7C4DFF), // Deep Purple
+                        icon: Icons.bedtime_outlined,
                       ),
                     ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                       child: ValueListenableBuilder<int>(
-                        valueListenable: RingService.instance.battery,
-                        builder: (_, batt, __) => _infoCard(
-                          "Battery",
-                          "$batt",
-                          suffix: "%",
-                          color: const Color(0xFF00E676), // Neon Green
-                          icon: Icons.battery_charging_full,
-                        ),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: RingService.instance.battery,
+                    builder: (_, batt, __) => _infoCard(
+                      "Battery",
+                      "$batt",
+                      suffix: "%",
+                      color: const Color(0xFF00E676), // Neon Green
+                      icon: Icons.battery_charging_full,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 24),
+
+            // AI Health Assistant Button
+            GestureDetector(
+              onTap: () => Navigator.pushNamed(context, '/chatbot'),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      const Color(0xFF00E676), // Neon Green
+                      Theme.of(context).colorScheme.primary,
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF00E676).withOpacity(0.3),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.health_and_safety,
+                      color: Colors.white,
+                      size: 28,
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      'AI Doct',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                        letterSpacing: 0.5,
                       ),
                     ),
                   ],
+                ),
               ),
+            ),
 
-              const SizedBox(height: 100), // Bottom padding
-            ],
-          ),
-        ), // SingleChildScrollView
+            const SizedBox(height: 100), // Bottom padding
+          ],
+        ),
+      ), // SingleChildScrollView
     ); // Scaffold
   }
 
   // Helper methods like _disconnectDevice and _logout can stay but are not used in UI directly
   // or can be removed if specific buttons are gone.
   // We keep them in case we re-add them elsewhere/profile.
-  
+
   Future<void> _logout() async {
-    // ...
+    try {
+      // Show loading indicator
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => const Center(
+          child: CircularProgressIndicator(),
+        ),
+      );
+
+      // 1. Disconnect BLE device
+      await RingService.instance.disconnect();
+
+      // 2. Clear authentication tokens and storage
+      await AuthService.instance.logout();
+
+      // 3. Clear user profile notifier
+      AuthService.instance.userProfileNotifier.value = null;
+
+      // Close loading dialog
+      if (mounted) Navigator.pop(context);
+
+      // 4. Navigate to login page (clear navigation stack)
+      if (mounted) {
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          '/login',
+          (route) => false,
+        );
+      }
+
+      debugPrint("✅ Logout successful");
+    } catch (e) {
+      // Close loading dialog if still showing
+      if (mounted) Navigator.pop(context);
+
+      debugPrint("❌ Logout error: $e");
+
+      // Still navigate to login even if there's an error
+      if (mounted) {
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          '/login',
+          (route) => false,
+        );
+      }
+    }
   }
 
   Future<void> _disconnectDevice() async {
-    // ...
+    // Check if device is connected
+    if (RingService.instance.device == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text("No device connected"),
+          backgroundColor: Colors.orange,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    // Show confirmation dialog
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Disconnect Device"),
+        content: const Text(
+          "Are you sure you want to disconnect from your ring? "
+          "You'll need to reconnect to view real-time data.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text("Cancel"),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.error,
+            ),
+            child: const Text("Disconnect"),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    try {
+      // Disconnect from BLE device
+      await RingService.instance.disconnect();
+
+      debugPrint("✅ Device disconnected successfully");
+
+      // Navigate to BLE connect page
+      if (mounted) {
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          '/bluetooth',
+          (route) => false,
+        );
+      }
+    } catch (e) {
+      debugPrint("❌ Disconnect error: $e");
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Failed to disconnect: $e"),
+            backgroundColor: Colors.red,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
   }
 }

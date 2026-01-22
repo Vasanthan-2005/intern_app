@@ -42,11 +42,11 @@ class _RadarAnimationState extends State<RadarAnimation>
   @override
   void didUpdateWidget(covariant RadarAnimation oldWidget) {
     super.didUpdateWidget(oldWidget);
-    
+
     // Update duration if devices found state changed
     final bool hadDevices = oldWidget.blips.isNotEmpty;
     final bool hasDevices = widget.blips.isNotEmpty;
-    
+
     if (hasDevices && !hadDevices) {
       // Slow down when devices are found
       _currentDuration = const Duration(seconds: 5);
@@ -56,7 +56,7 @@ class _RadarAnimationState extends State<RadarAnimation>
       _currentDuration = const Duration(seconds: 3);
       _updateControllerDuration();
     }
-    
+
     if (widget.animate != oldWidget.animate) {
       if (widget.animate) {
         _controller.repeat();
@@ -66,7 +66,7 @@ class _RadarAnimationState extends State<RadarAnimation>
       }
     }
   }
-  
+
   void _updateControllerDuration() {
     final wasRunning = _controller.isAnimating;
     final currentValue = _controller.value;
@@ -100,17 +100,17 @@ class _RadarAnimationState extends State<RadarAnimation>
           height: widget.size,
           child: widget.child,
         ),
-        // Radar animation overlay - pure overlay, doesn't affect layout
-        if (widget.animate)
-          Positioned.fill(
-            child: CustomPaint(
-              painter: _RadarPainter(
-                animation: _controller,
-                color: primaryColor,
-                blips: widget.blips,
-              ),
+        // Radar animation overlay - always show, but only animate when scanning
+        Positioned.fill(
+          child: CustomPaint(
+            painter: _RadarPainter(
+              animation: _controller,
+              color: primaryColor,
+              blips: widget.blips,
+              animate: widget.animate,
             ),
           ),
+        ),
       ],
     );
   }
@@ -133,11 +133,13 @@ class _RadarPainter extends CustomPainter {
   final Animation<double> animation;
   final Color color;
   final List<RadarBlip> blips;
+  final bool animate;
 
   _RadarPainter({
     required this.animation,
     required this.color,
     required this.blips,
+    required this.animate,
   }) : super(repaint: animation);
 
   @override
@@ -145,114 +147,125 @@ class _RadarPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = math.min(size.width, size.height) / 2;
 
-    // 1. Draw static outer circle (very faint)
-    final outerRingPaint = Paint()
-      ..color = color.withOpacity(0.05)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-    canvas.drawCircle(center, radius, outerRingPaint);
+    // 1. Draw Radar Background Grid (always visible)
+    _drawRadarGrid(canvas, center, radius);
 
-    // 2. Draw rotating segment instead of sweep beam
-    _drawRotatingSegment(canvas, center, radius);
+    // 2. Draw Rotating Sweep Beam (only when animating)
+    if (animate) {
+      _drawSweepBeam(canvas, center, radius);
+    }
 
-    // 3. Draw subtle pulse
-    _drawBreathingPulse(canvas, center, radius);
+    // 3. Draw Breathing Pulse (only when animating)
+    if (animate) {
+      _drawBreathingPulse(canvas, center, radius);
+    }
 
     // 4. Draw blips (found devices)
     _drawBlips(canvas, center, radius);
   }
 
-  void _drawRotatingSegment(Canvas canvas, Offset center, double radius) {
-    // A thin arc that rotates around the edge
-    final angle = animation.value * 2 * math.pi;
-
-    // We draw the arc manually to match gradient rotation
-    // Or just draw a stroked circle with a gradient sweep
-    // Let's do the arc
-    
-    // We can just draw a circle with the sweep gradient if we want a continuous tail
-    // But we want a "segment".
-    
-    // Simpler approach: Draw a stroked arc that rotates
-    canvas.save();
-    canvas.translate(center.dx, center.dy);
-    canvas.rotate(angle);
-    
-    final arcRect = Rect.fromCircle(center: Offset.zero, radius: radius);
-    final arcPaint = Paint()
+  void _drawRadarGrid(Canvas canvas, Offset center, double radius) {
+    final gridPaint = Paint()
+      ..color = color.withOpacity(0.15)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.0
-      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 1.0;
+
+    // Concentric Circles
+    for (int i = 1; i <= 4; i++) {
+      canvas.drawCircle(center, radius * (i / 4), gridPaint);
+    }
+
+    // Crosshairs
+    canvas.drawLine(
+      Offset(center.dx - radius, center.dy),
+      Offset(center.dx + radius, center.dy),
+      gridPaint,
+    );
+    canvas.drawLine(
+      Offset(center.dx, center.dy - radius),
+      Offset(center.dx, center.dy + radius),
+      gridPaint,
+    );
+  }
+
+  void _drawSweepBeam(Canvas canvas, Offset center, double radius) {
+    final angle = animation.value * 2 * math.pi;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    final sweepPaint = Paint()
       ..shader = SweepGradient(
         colors: [
-           color.withOpacity(0.0),
-           color.withOpacity(0.5),
-           color,
+          color.withOpacity(0.0),
+          color.withOpacity(0.4),
+          color.withOpacity(0.8),
         ],
-        stops: const [0.0, 0.5, 1.0],
-        startAngle: math.pi, // tail starts 180 deg back?
-        endAngle: 2 * math.pi, // ends at 0 (effectively 360)
-        transform: const GradientRotation(0), 
-      ).createShader(arcRect);
-      
-    // Draw the "active" part of the scanner ring
-    canvas.drawArc(arcRect, math.pi, math.pi, false, arcPaint);
-    
-    canvas.restore();
+        stops: const [0.0, 0.7, 1.0],
+        transform: GradientRotation(angle - math.pi),
+      ).createShader(rect);
+
+    canvas.drawCircle(center, radius, sweepPaint);
+
+    // Bright leading edge line
+    final edgePaint = Paint()
+      ..color = color.withOpacity(0.6)
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round;
+
+    final edgeX = center.dx + radius * math.cos(angle);
+    final edgeY = center.dy + radius * math.sin(angle);
+    canvas.drawLine(center, Offset(edgeX, edgeY), edgePaint);
   }
 
   void _drawBreathingPulse(Canvas canvas, Offset center, double radius) {
-    // A single circle that breathes in/out slightly or opacity changes
-    // Let's make it a ring that expands endlessly from center (ripple)
-    // Minimalist: just one ripple
-    
     final value = animation.value;
     final pulseRadius = radius * value;
     final opacity = (1.0 - value).clamp(0.0, 1.0);
-    
+
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
+      ..strokeWidth = 2.0
       ..color = color.withOpacity(opacity * 0.3);
 
-    if (pulseRadius < radius) {
-      canvas.drawCircle(center, pulseRadius, paint);
-    }
+    canvas.drawCircle(center, pulseRadius, paint);
   }
 
-  // Blips visualization (dots on the radar)
   void _drawBlips(Canvas canvas, Offset center, double radius) {
-      // ... same logic but cleaner style ... 
-     if (blips.isEmpty) return;
+    if (blips.isEmpty) return;
 
     for (final blip in blips) {
       final blipX = center.dx + radius * blip.distance * math.cos(blip.angle);
       final blipY = center.dy + radius * blip.distance * math.sin(blip.angle);
-      
-      // Clean filled dot
+      final blipCenter = Offset(blipX, blipY);
+
+      // Calculate how close the sweep is to this blip for a "detect" effect
+      final sweepAngle = (animation.value * 2 * math.pi) % (2 * math.pi);
+      double blipAngleNorm = blip.angle % (2 * math.pi);
+      if (blipAngleNorm < 0) blipAngleNorm += 2 * math.pi;
+
+      double diff = (sweepAngle - blipAngleNorm).abs();
+      if (diff > math.pi) diff = 2 * math.pi - diff;
+
+      // Blips glow when scanned
+      final intensity = (1.0 - (diff / 0.5)).clamp(0.2, 1.0);
+
       final paint = Paint()
-        ..color = blip.color
+        ..color = blip.color.withOpacity(intensity)
         ..style = PaintingStyle.fill;
-        
-      canvas.drawCircle(Offset(blipX, blipY), 4, paint);
-      
-      // Ring around it
-      final ringPaint = Paint()
-        ..color = blip.color.withOpacity(0.5)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1;
-        
-      canvas.drawCircle(Offset(blipX, blipY), 8, ringPaint);
+
+      canvas.drawCircle(blipCenter, 5, paint);
+
+      // Outer glow for blip
+      final glowPaint = Paint()
+        ..color = blip.color.withOpacity(intensity * 0.4)
+        ..style = PaintingStyle.fill
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
+
+      canvas.drawCircle(blipCenter, 8, glowPaint);
     }
   }
 
-  // Removed unused methods to keep file clean
-
-
   @override
   bool shouldRepaint(_RadarPainter oldDelegate) {
-    return oldDelegate.animation != animation ||
-        oldDelegate.blips.length != blips.length;
+    return true; // Always repaint during animation
   }
 }
-
