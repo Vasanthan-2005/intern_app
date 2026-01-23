@@ -147,23 +147,24 @@ class AuthService {
         return data;
       }
 
-      // Check for duplicate email/phone errors
-      final msg = data["error"]?.toString().toLowerCase() ??
-          data["message"]?.toString().toLowerCase() ??
-          "";
+      // Check for duplicate email/phone errors (HTTP 409 Conflict)
+      if (response.statusCode == 409) {
+        final msg = data["error"]?.toString().toLowerCase() ??
+            data["message"]?.toString().toLowerCase() ??
+            "";
 
-      if (msg.contains("email") &&
-          (msg.contains("already") ||
-              msg.contains("exists") ||
-              msg.contains("duplicate"))) {
-        throw AuthException(
-            "An account with this email or phone number already exists.");
-      }
+        // Check if it's specifically about email or phone being in use
+        if (msg.contains("email") && msg.contains("use")) {
+          throw AuthException(
+              "This email is already registered. Please use a different email or try logging in.");
+        }
 
-      if (msg.contains("phone") &&
-          (msg.contains("already") ||
-              msg.contains("exists") ||
-              msg.contains("duplicate"))) {
+        if (msg.contains("phone") && msg.contains("use")) {
+          throw AuthException(
+              "This phone number is already registered. Please use a different number or try logging in.");
+        }
+
+        // Generic duplicate error
         throw AuthException(
             "An account with this email or phone number already exists.");
       }

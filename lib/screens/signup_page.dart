@@ -77,29 +77,10 @@ class _SignupPageState extends State<SignupPage>
     } on AuthException catch (e) {
       if (!mounted) return;
 
-      // Check for duplicate email/phone errors
-      final errorMsg = e.message.toLowerCase();
-      String userFriendlyMsg;
-
-      if (errorMsg.contains("already exists") ||
-          (errorMsg.contains("email") &&
-              (errorMsg.contains("already") ||
-                  errorMsg.contains("exists") ||
-                  errorMsg.contains("duplicate"))) ||
-          (errorMsg.contains("phone") &&
-              (errorMsg.contains("already") ||
-                  errorMsg.contains("exists") ||
-                  errorMsg.contains("duplicate")))) {
-        userFriendlyMsg =
-            "An account with this email or phone number already exists.";
-      } else {
-        // For unknown or unhandled errors, show generic message
-        userFriendlyMsg = "Something went wrong. Please try again.";
-      }
-
+      // Auth service already provides user-friendly messages
       CustomSnackbar.show(
         context,
-        userFriendlyMsg,
+        e.message,
         backgroundColor: Colors.red,
         textColor: Colors.white,
       );

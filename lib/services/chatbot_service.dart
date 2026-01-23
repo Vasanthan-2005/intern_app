@@ -32,7 +32,7 @@ class ChatbotService {
     }
 
     _model = GenerativeModel(
-      model: 'gemini-1.5-pro',
+      model: 'gemini-2.5-flash',
       apiKey: apiKey,
     );
 
