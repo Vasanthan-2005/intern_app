@@ -135,6 +135,7 @@ class FirmwareUpdateService {
     } catch (e) {
       _log("Update Failed: $e");
       status.value = "Failed";
+      rethrow;
     } finally {
       isUpdating.value = false;
     }

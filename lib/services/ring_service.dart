@@ -5,6 +5,7 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'step_detector.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/calorie_calculator.dart';
+import 'device_service.dart';
 
 class RingService {
   RingService._privateConstructor() {
@@ -37,6 +38,7 @@ class RingService {
   final ValueNotifier<int> sleepScore = ValueNotifier(0);
   final ValueNotifier<int> battery = ValueNotifier(0);
   final ValueNotifier<String> statusMessage = ValueNotifier("Disconnected");
+  final ValueNotifier<String> firmwareVersion = ValueNotifier("Unknown");
 
   // 👇 Added Step Goal
   final ValueNotifier<int> stepGoal = ValueNotifier(5000);
@@ -99,6 +101,7 @@ class RingService {
         // Device Info Service -> Device Name
         if (service.uuid.toString().toLowerCase().contains("180a")) {
           for (var c in service.characteristics) {
+            // Manufacturer Name
             if (c.uuid.toString().toLowerCase().contains("2a00")) {
               try {
                 final nameBytes = await c.read();
@@ -106,6 +109,16 @@ class RingService {
               } catch (e) {
                 debugPrint("Device name read failed: $e");
               }
+            }
+            // Firmware Revision String (0x2A26)
+            if (c.uuid.toString().toLowerCase().contains("2a26")) {
+               try {
+                 final fwBytes = await c.read();
+                 firmwareVersion.value = String.fromCharCodes(fwBytes);
+                 debugPrint("Firmware Version: ${firmwareVersion.value}");
+               } catch (e) {
+                 debugPrint("Firmware version read failed: $e");
+               }
             }
           }
         }
@@ -235,9 +248,51 @@ class RingService {
           }
         }
       }
+
+      // Attempt to register device after connection setup
+      // We assume if we reached here, connection is stable enough.
+      
+      final currentFw = firmwareVersion.value == "Unknown" ? "1.0.0" : firmwareVersion.value;
+      
+      debugPrint("Attempting to register device: ${device.remoteId} with FW: $currentFw");
+
+      // Fire and forget registration
+      DeviceService.instance.registerDevice(
+        deviceId: device.remoteId.toString(),
+        name: deviceName.value.isEmpty ? device.platformName : deviceName.value,
+        type: "smart_ring", 
+        firmwareVersion: currentFw,
+        deviceToken: "", 
+      );
+
     } catch (e) {
       statusMessage.value = "Error: $e";
       debugPrint("RingService connect error: $e");
+    }
+  }
+
+  Future<void> refreshFirmwareVersion() async {
+    if (_device == null) return;
+    try {
+      // Ensure services are discovered
+      List<BluetoothService> services = await _device!.discoverServices();
+      for (var service in services) {
+        if (service.uuid.toString().toLowerCase().contains("180a")) { // Device Info Service
+          for (var c in service.characteristics) {
+             if (c.uuid.toString().toLowerCase().contains("2a26")) { // Firmware Revision
+               try {
+                 final fwBytes = await c.read();
+                 firmwareVersion.value = String.fromCharCodes(fwBytes);
+                 debugPrint("Refreshed Firmware Version: ${firmwareVersion.value}");
+               } catch (e) {
+                 debugPrint("Firmware version refresh failed: $e");
+               }
+             }
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint("Error refreshing firmware version: $e");
     }
   }
 
