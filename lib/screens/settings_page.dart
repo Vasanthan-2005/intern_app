@@ -13,7 +13,8 @@ import '../services/device_service.dart';
 
 class SettingsPage extends StatefulWidget {
   final BluetoothDevice? device;
-  const SettingsPage({super.key, this.device});
+  final bool isTab;
+  const SettingsPage({super.key, this.device, this.isTab = false});
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -271,6 +272,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: !widget.isTab,
         title: const Text("Settings"),
       ),
       body: Padding(

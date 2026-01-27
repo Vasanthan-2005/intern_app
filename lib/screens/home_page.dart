@@ -8,9 +8,14 @@ class HomePage extends StatefulWidget {
   final BluetoothDevice device;
   final VoidCallback? onHeartRateTap;
   final VoidCallback? onSleepTap;
+  final VoidCallback? onActivityTap;
 
   const HomePage(
-      {super.key, required this.device, this.onHeartRateTap, this.onSleepTap});
+      {super.key,
+      required this.device,
+      this.onHeartRateTap,
+      this.onSleepTap,
+      this.onActivityTap});
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -445,7 +450,8 @@ class _HomePageState extends State<HomePage> {
                 const SizedBox(width: 16),
                 Expanded(
                   child: GestureDetector(
-                    onTap: () => Navigator.pushNamed(context, '/activity'),
+                    onTap: widget.onActivityTap ??
+                        () => Navigator.pushNamed(context, '/activity'),
                     child: ValueListenableBuilder<int>(
                       valueListenable: RingService.instance.steps,
                       builder: (_, s, __) => _infoCard(

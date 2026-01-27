@@ -5,7 +5,8 @@ import 'home_page.dart';
 import 'heart_rate_page.dart';
 import 'payments_page.dart';
 import 'profile_page.dart';
-import 'sleep_page_with_nav.dart';
+import 'sleep_page.dart';
+import 'activity_page.dart';
 import '../services/auth_service.dart';
 
 class RootPage extends StatefulWidget {
@@ -73,15 +74,26 @@ class _RootPageState extends State<RootPage> {
             HomePage(
               device: widget.device,
               onHeartRateTap: () => setState(() => _currentIndex = 1),
-              onSleepTap: _navigateToSleep,
+              onSleepTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => SleepPage(device: widget.device),
+                  ),
+                );
+              },
+              onActivityTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const ActivityPage(isTab: false),
+                  ),
+                );
+              },
             ),
-            HeartRatePage(
-              onNavigateToHome: () => setState(() => _currentIndex = 0),
-            ),
+            const HeartRatePage(),
             const PaymentsPage(),
-            ProfilePage(
-              onNavigateToHome: () => setState(() => _currentIndex = 0),
-            ),
+            const ProfilePage(),
           ];
         });
       }
@@ -92,17 +104,7 @@ class _RootPageState extends State<RootPage> {
     }
   }
 
-  void _navigateToSleep() {
-    // Navigate to sleep page as a separate route with nav bar
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => SleepPageWithNav(device: widget.device),
-        ),
-      );
-    });
-  }
+  // Removed _navigateToSleep as it's now a tab
 
   @override
   Widget build(BuildContext context) {
@@ -126,48 +128,52 @@ class _RootPageState extends State<RootPage> {
       ),
 
       // Minimal bottom navigation - medical-grade
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _currentIndex,
-        type: BottomNavigationBarType.fixed,
-        backgroundColor: Theme.of(context).colorScheme.surface,
-        selectedItemColor: Theme.of(context).colorScheme.primary,
-        unselectedItemColor: Theme.of(context).colorScheme.onSurfaceVariant,
-        showSelectedLabels: true,
-        showUnselectedLabels: true,
-        selectedLabelStyle: const TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w500,
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.05),
+              blurRadius: 10,
+              offset: const Offset(0, -5),
+            ),
+          ],
         ),
-        unselectedLabelStyle: const TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w400,
+        child: BottomNavigationBar(
+          currentIndex: _currentIndex,
+          type: BottomNavigationBarType.fixed,
+          backgroundColor: Colors.transparent,
+          selectedItemColor: Theme.of(context).colorScheme.primary,
+          unselectedItemColor: Theme.of(context).hintColor.withOpacity(0.4),
+          showSelectedLabels: false,
+          showUnselectedLabels: false,
+          elevation: 0,
+          items: const [
+            BottomNavigationBarItem(
+              icon: Icon(Icons.home_outlined, size: 26),
+              activeIcon: Icon(Icons.home_rounded, size: 26),
+              label: "Home",
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.favorite_border_rounded, size: 26),
+              activeIcon: Icon(Icons.favorite_rounded, size: 26),
+              label: "Heart Rate",
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.credit_card_outlined, size: 26),
+              activeIcon: Icon(Icons.credit_card_rounded, size: 26),
+              label: "Payments",
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.person_outline_rounded, size: 26),
+              activeIcon: Icon(Icons.person_rounded, size: 26),
+              label: "Profile",
+            ),
+          ],
+          onTap: (index) {
+            setState(() => _currentIndex = index);
+          },
         ),
-        elevation: 0,
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined, size: 22),
-            activeIcon: Icon(Icons.home, size: 22),
-            label: "Home",
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.favorite_border, size: 22),
-            activeIcon: Icon(Icons.favorite, size: 22),
-            label: "Heart",
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.credit_card_outlined, size: 22),
-            activeIcon: Icon(Icons.credit_card, size: 22),
-            label: "Payments",
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.person_outline, size: 22),
-            activeIcon: Icon(Icons.person, size: 22),
-            label: "Profile",
-          ),
-        ],
-        onTap: (index) {
-          setState(() => _currentIndex = index);
-        },
       ),
     );
   }

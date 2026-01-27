@@ -4,7 +4,8 @@ import '../services/ring_service.dart';
 import '../services/api_service.dart';
 
 class ActivityPage extends StatefulWidget {
-  const ActivityPage({super.key});
+  final bool isTab;
+  const ActivityPage({super.key, this.isTab = false});
 
   @override
   State<ActivityPage> createState() => _ActivityPageState();
@@ -25,9 +26,8 @@ class _ActivityPageState extends State<ActivityPage> {
   Future<void> _fetchGraphData() async {
     setState(() => _isLoading = true);
     try {
-      String period = "day";
-      if (_selectedPeriodIndex == 1) period = "week";
-      if (_selectedPeriodIndex == 2) period = "month";
+      String period = "week"; // Default to week
+      if (_selectedPeriodIndex == 1) period = "month";
 
       final data = await ApiService.instance.getActivityStats(
         period: period,
@@ -49,13 +49,23 @@ class _ActivityPageState extends State<ActivityPage> {
   }
 
   List<Map<String, dynamic>> _getMockData() {
-    // Basic mock fallback
-    return List.generate(
-        7,
-        (index) => {
-              "label": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][index],
-              "value": (index + 1) * 1000,
-            });
+    if (_selectedPeriodIndex == 0) {
+      // Week: 7 days
+      return List.generate(
+          7,
+          (index) => {
+                "label": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][index],
+                "value": 1500 + (index * 800) % 3000,
+              });
+    } else {
+      // Month: 4 weeks
+      return List.generate(
+          4,
+          (index) => {
+                "label": "Week ${index + 1}",
+                "value": 12000 + (index * 4000) % 8000,
+              });
+    }
   }
 
   @override
@@ -65,20 +75,22 @@ class _ActivityPageState extends State<ActivityPage> {
       appBar: AppBar(
         backgroundColor: Theme.of(context).colorScheme.background,
         elevation: 0,
-        centerTitle: true,
-        leading: IconButton(
-          icon: Icon(
-            Icons.arrow_back,
-            color: Theme.of(context).colorScheme.onBackground,
-          ),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
+        leading: widget.isTab
+            ? null
+            : IconButton(
+                icon: Icon(
+                  Icons.arrow_back,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+                onPressed: () => Navigator.pop(context),
+              ),
         title: Text(
           "Activity",
           style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.bold,
+                fontWeight: FontWeight.w600,
               ),
         ),
+        centerTitle: false,
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
@@ -86,14 +98,16 @@ class _ActivityPageState extends State<ActivityPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildSectionTitle("Today"),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             Row(
               children: [
                 Expanded(
                   child: _buildInfoCard(
-                    title: "Steps",
+                    title: "STEPS",
                     valueListenable: RingService.instance.steps,
                     formatter: (val) => "$val",
+                    icon: Icons.directions_walk,
+                    color: Theme.of(context).colorScheme.primary,
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -102,19 +116,28 @@ class _ActivityPageState extends State<ActivityPage> {
                     valueListenable: RingService.instance.calories,
                     builder: (context, cal, _) {
                       return _buildStaticInfoCard(
-                        title: "Calories",
+                        title: "CALORIES",
                         value: cal.toStringAsFixed(0),
+                        suffix: " kcal",
+                        icon: Icons.local_fire_department_outlined,
+                        color: Colors.orange,
                       );
                     },
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 24),
             ValueListenableBuilder<int>(
               valueListenable: RingService.instance.stepGoal,
               builder: (context, goal, _) {
-                return _buildGoalCard(goal: "$goal");
+                return ValueListenableBuilder<int>(
+                  valueListenable: RingService.instance.steps,
+                  builder: (context, currentSteps, _) {
+                    return _buildGoalCard(
+                        goal: "$goal", currentSteps: currentSteps);
+                  },
+                );
               },
             ),
             const SizedBox(height: 32),
@@ -141,58 +164,125 @@ class _ActivityPageState extends State<ActivityPage> {
             ),
             const SizedBox(height: 4),
             const SizedBox(height: 24),
-            SizedBox(
-              height: 200,
-              // TODO: Implement cleaner chart based on _chartData
-              // For now, reusing the mock structure but wired to re-fetch
-              child: BarChart(
-                BarChartData(
-                  alignment: BarChartAlignment.spaceAround,
-                  maxY: 8000,
-                  barTouchData: BarTouchData(enabled: false),
+            Container(
+              height: 250,
+              padding: const EdgeInsets.fromLTRB(16, 32, 24, 16),
+              decoration: BoxDecoration(
+                color: Theme.of(context).cardTheme.color,
+                borderRadius: BorderRadius.circular(32),
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.primary.withOpacity(0.08),
+                  width: 1.5,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Theme.of(context).colorScheme.primary.withOpacity(0.03),
+                    blurRadius: 30,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: LineChart(
+                LineChartData(
+                  gridData: FlGridData(
+                    show: true,
+                    drawVerticalLine: false,
+                    horizontalInterval: _selectedPeriodIndex == 0 ? 1000 : 5000,
+                    getDrawingHorizontalLine: (value) => FlLine(
+                      color: Theme.of(context).hintColor.withOpacity(0.04),
+                      strokeWidth: 1,
+                      dashArray: [8, 4],
+                    ),
+                  ),
                   titlesData: FlTitlesData(
                     show: true,
+                    rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                    topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                    leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                     bottomTitles: AxisTitles(
                       sideTitles: SideTitles(
                         showTitles: true,
-                        getTitlesWidget: (double value, TitleMeta meta) {
-                          // TODO: Map value index to _chartData label
-                          if (value.toInt() >= 0 &&
-                              value.toInt() < _chartData.length) {
-                            // Logic to extract label from _chartData
-                            // For simplicity in this iteration, returning dynamic index if available
-                            return Text("");
+                        reservedSize: 32,
+                        interval: 1,
+                        getTitlesWidget: (value, meta) {
+                          final index = value.toInt();
+                          if (index >= 0 && index < _chartData.length) {
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: Text(
+                                _chartData[index]["label"] ?? "",
+                                style: TextStyle(
+                                  color: Theme.of(context).hintColor,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                            );
                           }
-                          return const Text("");
+                          return const SizedBox();
                         },
                       ),
                     ),
-                    leftTitles: const AxisTitles(
-                        sideTitles: SideTitles(showTitles: false)),
-                    topTitles: const AxisTitles(
-                        sideTitles: SideTitles(showTitles: false)),
-                    rightTitles: const AxisTitles(
-                        sideTitles: SideTitles(showTitles: false)),
                   ),
-                  gridData: const FlGridData(show: false),
                   borderData: FlBorderData(show: false),
-                  barGroups: _chartData.asMap().entries.map((entry) {
-                    final index = entry.key;
-                    // Mock mapping for now as real data structure varies
-                    final val =
-                        entry.value["steps"] ?? entry.value["value"] ?? 0;
-                    return BarChartGroupData(
-                      x: index,
-                      barRods: [
-                        BarChartRodData(
-                          toY: (val as num).toDouble(),
-                          color: const Color(0xFFE8EEF6),
-                          width: 16,
-                          borderRadius: BorderRadius.circular(2),
+                  lineTouchData: LineTouchData(
+                    touchTooltipData: LineTouchTooltipData(
+                      getTooltipColor: (spot) => Theme.of(context).colorScheme.primary,
+                      tooltipRoundedRadius: 12,
+                      tooltipPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      getTooltipItems: (touchedSpots) {
+                        return touchedSpots.map((spot) {
+                          return LineTooltipItem(
+                            "${spot.y.round()} steps",
+                            const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
+                          );
+                        }).toList();
+                      },
+                    ),
+                    handleBuiltInTouches: true,
+                  ),
+                  minX: 0,
+                  maxX: (_chartData.length - 1).toDouble(),
+                  minY: 0,
+                  maxY: _selectedPeriodIndex == 0 ? 5500 : 28000,
+                  lineBarsData: [
+                    LineChartBarData(
+                      spots: _chartData.asMap().entries.map((entry) {
+                        final val = entry.value["steps"] ?? entry.value["value"] ?? 0;
+                        return FlSpot(entry.key.toDouble(), (val as num).toDouble());
+                      }).toList(),
+                      isCurved: true,
+                      curveSmoothness: 0.35,
+                      color: Theme.of(context).colorScheme.primary,
+                      barWidth: 4,
+                      isStrokeCapRound: true,
+                      dotData: FlDotData(
+                        show: true,
+                        getDotPainter: (spot, percent, barData, index) => FlDotCirclePainter(
+                          radius: 4,
+                          color: Theme.of(context).colorScheme.primary,
+                          strokeWidth: 2,
+                          strokeColor: Theme.of(context).cardTheme.color ?? Colors.white,
                         ),
-                      ],
-                    );
-                  }).toList(),
+                      ),
+                      belowBarData: BarAreaData(
+                        show: true,
+                        gradient: LinearGradient(
+                          colors: [
+                            Theme.of(context).colorScheme.primary.withOpacity(0.3),
+                            Theme.of(context).colorScheme.primary.withOpacity(0.0),
+                          ],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -205,8 +295,8 @@ class _ActivityPageState extends State<ActivityPage> {
   Widget _buildSectionTitle(String title) {
     return Text(
       title,
-      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.bold,
+      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w600,
           ),
     );
   }
@@ -215,6 +305,8 @@ class _ActivityPageState extends State<ActivityPage> {
     required String title,
     required ValueNotifier<int> valueListenable,
     required String Function(int) formatter,
+    required IconData icon,
+    required Color color,
   }) {
     return ValueListenableBuilder<int>(
       valueListenable: valueListenable,
@@ -222,6 +314,8 @@ class _ActivityPageState extends State<ActivityPage> {
         return _cardLayout(
           title: title,
           value: formatter(value),
+          icon: icon,
+          color: color,
         );
       },
     );
@@ -230,74 +324,155 @@ class _ActivityPageState extends State<ActivityPage> {
   Widget _buildStaticInfoCard({
     required String title,
     required String value,
+    String suffix = "",
+    required IconData icon,
+    required Color color,
   }) {
     return _cardLayout(
       title: title,
       value: value,
+      suffix: suffix,
+      icon: icon,
+      color: color,
     );
   }
 
-  Widget _cardLayout({required String title, required String value}) {
+  Widget _cardLayout({
+    required String title,
+    required String value,
+    String suffix = "",
+    required IconData icon,
+    required Color color,
+  }) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
+        color: Theme.of(context).cardTheme.color,
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
+          color: color.withOpacity(0.2),
+          width: 1,
         ),
+        boxShadow: [
+          BoxShadow(
+            color: color.withOpacity(0.05),
+            blurRadius: 20,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w500,
-                  color: Theme.of(context).colorScheme.onSurface,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                title.toUpperCase(),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.2,
+                  color: Theme.of(context).hintColor,
                 ),
+              ),
+              Icon(icon, color: color, size: 20),
+            ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: Theme.of(context).colorScheme.onSurface,
+          const SizedBox(height: 12),
+          RichText(
+            text: TextSpan(
+              children: [
+                TextSpan(
+                  text: value,
+                  style: TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.bold,
+                    color: Theme.of(context).textTheme.displayLarge?.color,
+                    letterSpacing: -1.0,
+                  ),
                 ),
+                if (suffix.isNotEmpty)
+                  TextSpan(
+                    text: suffix,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: Theme.of(context).hintColor,
+                    ),
+                  ),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildGoalCard({required String goal}) {
+  Widget _buildGoalCard({required String goal, required int currentSteps}) {
+    final double progress = (currentSteps / (int.tryParse(goal) ?? 10000)).clamp(0.0, 1.0);
+    
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
+        color: Theme.of(context).cardTheme.color,
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: Theme.of(context).colorScheme.onSurface.withOpacity(0.1),
+          color: Theme.of(context).colorScheme.primary.withOpacity(0.2),
+          width: 1,
         ),
+        boxShadow: [
+          BoxShadow(
+            color: Theme.of(context).colorScheme.primary.withOpacity(0.05),
+            blurRadius: 20,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            "Goal",
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w500,
-                  color: Theme.of(context).colorScheme.onSurface,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                "DAILY GOAL",
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.2,
+                  color: Theme.of(context).hintColor,
                 ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            goal,
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+              ),
+              Text(
+                "${(progress * 100).toInt()}%",
+                style: TextStyle(
+                  fontSize: 12,
                   fontWeight: FontWeight.bold,
-                  color: Theme.of(context).colorScheme.onSurface,
+                  color: Theme.of(context).colorScheme.primary,
                 ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 12,
+              backgroundColor: Theme.of(context).colorScheme.primary.withOpacity(0.1),
+              valueColor: AlwaysStoppedAnimation<Color>(Theme.of(context).colorScheme.primary),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            "$currentSteps / $goal steps",
+            style: TextStyle(
+              fontSize: 14,
+              color: Theme.of(context).hintColor,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ],
       ),
@@ -313,9 +488,8 @@ class _ActivityPageState extends State<ActivityPage> {
       padding: const EdgeInsets.all(4),
       child: Row(
         children: [
-          Expanded(child: _toggleButton("Day", 0)),
-          Expanded(child: _toggleButton("Week", 1)),
-          Expanded(child: _toggleButton("Month", 2)),
+          Expanded(child: _toggleButton("Week", 0)),
+          Expanded(child: _toggleButton("Month", 1)),
         ],
       ),
     );

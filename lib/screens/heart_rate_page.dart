@@ -133,11 +133,10 @@ class _HeartRatePageState extends State<HeartRatePage> {
             color: Theme.of(context).colorScheme.onSurface,
           ),
           onPressed: () {
-            // Heart rate page is part of RootPage, so back button should switch to home tab
-            if (widget.onNavigateToHome != null) {
-              widget.onNavigateToHome!();
-            } else if (Navigator.canPop(context)) {
+            if (Navigator.canPop(context)) {
               Navigator.pop(context);
+            } else if (widget.onNavigateToHome != null) {
+              widget.onNavigateToHome!();
             }
           },
         ),

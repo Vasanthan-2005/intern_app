@@ -36,6 +36,11 @@ class RingService {
   final ValueNotifier<double> calories =
       ValueNotifier(0.0); // 👈 Added calories
   final ValueNotifier<int> sleepScore = ValueNotifier(0);
+  final ValueNotifier<int> timeInBed = ValueNotifier(0); // minutes
+  final ValueNotifier<int> wakeCount = ValueNotifier(0);
+  final ValueNotifier<int> wakeDuration = ValueNotifier(0); // minutes
+  final ValueNotifier<int> sleepLatency = ValueNotifier(0); // minutes
+  final ValueNotifier<int> totalSleep = ValueNotifier(0); // minutes
   final ValueNotifier<int> battery = ValueNotifier(0);
   final ValueNotifier<String> statusMessage = ValueNotifier("Disconnected");
   final ValueNotifier<String> firmwareVersion = ValueNotifier("Unknown");
@@ -179,43 +184,81 @@ class RingService {
           }
         }
 
-        // 👟 Steps Service — now supports multi-byte values (uint16/uint32 little-endian)
+        // 👟 Steps Service
         for (var c in service.characteristics) {
           final charId = c.uuid.toString().toLowerCase();
-          if (charId.contains("2acf") ||
-              charId.contains("00002acf-0000-1000-8000-00805f9b34fb")) {
+          // Supporting both standard 0x2ACF and common variations
+          if (charId.contains("2acf") || 
+              charId.contains("00002acf") ||
+              charId.contains("steps")) {
+            debugPrint("👟 Found Steps Characteristic: $charId");
             await c.setNotifyValue(true);
             _stepsSub?.cancel();
             _stepsSub = c.lastValueStream.listen((value) {
               if (value.isNotEmpty) {
-                debugPrint("👟 Steps raw bytes (dec): $value");
-                final hex = value
-                    .map((b) => b.toRadixString(16).padLeft(2, '0'))
-                    .join(' ');
-                debugPrint("👟 Steps raw bytes (hex): $hex");
-
-                // Parse using little-endian helper
                 int stepVal = _parseUintLittleEndian(value);
+                debugPrint("👟 Steps Data Received: $stepVal (Raw: $value)");
                 _handleRingSteps(stepVal);
-
-                debugPrint("👟 Ring Steps: $stepVal");
               }
             });
           }
         }
 
-        // 💤 Sleep Service — unchanged (single-byte assumed)
+        // 💤 Sleep Service
         for (var c in service.characteristics) {
           final charId = c.uuid.toString().toLowerCase();
-          if (charId.contains("2b42") ||
-              charId.contains("00002b42-0000-1000-8000-00805f9b34fb")) {
+          
+          // Time in Bed (2B43) - uint16 LE (minutes)
+          if (charId.contains("2b43")) {
             await c.setNotifyValue(true);
-            _sleepSub?.cancel();
-            _sleepSub = c.lastValueStream.listen((value) {
+            c.lastValueStream.listen((value) {
               if (value.isNotEmpty) {
-                int sleepVal = value[0]; // uint8 (score)
-                sleepScore.value = sleepVal;
-                debugPrint("😴 Ring Sleep Score: $sleepVal");
+                timeInBed.value = _parseUintLittleEndian(value);
+                _saveSleepData('time_in_bed', timeInBed.value);
+                _updateTotalSleep();
+                _calculateSleepScore();
+                debugPrint("🛌 Time in Bed: ${timeInBed.value} mins");
+              }
+            });
+          }
+
+          // Wake Up Count (2B44) - uint8
+          if (charId.contains("2b44")) {
+            await c.setNotifyValue(true);
+            c.lastValueStream.listen((value) {
+              if (value.isNotEmpty) {
+                wakeCount.value = value[0];
+                _saveSleepData('wake_count', wakeCount.value);
+                _calculateSleepScore();
+                debugPrint("🌅 Wake Count: ${wakeCount.value}");
+              }
+            });
+          }
+
+          // Wake Duration (2B47) - uint8 (minutes)
+          if (charId.contains("2b47")) {
+            await c.setNotifyValue(true);
+            c.lastValueStream.listen((value) {
+              if (value.isNotEmpty) {
+                wakeDuration.value = value[0];
+                _saveSleepData('wake_duration', wakeDuration.value);
+                _updateTotalSleep();
+                _calculateSleepScore();
+                debugPrint("⏰ Wake Duration: ${wakeDuration.value} mins");
+              }
+            });
+          }
+
+          // Sleep Latency (2B45) - uint8 (minutes)
+          if (charId.contains("2b45")) {
+            await c.setNotifyValue(true);
+            c.lastValueStream.listen((value) {
+              if (value.isNotEmpty) {
+                sleepLatency.value = value[0];
+                _saveSleepData('sleep_latency', sleepLatency.value);
+                _updateTotalSleep();
+                _calculateSleepScore();
+                debugPrint("⌛ Sleep Latency: ${sleepLatency.value} mins");
               }
             });
           }
@@ -365,36 +408,139 @@ class RingService {
       steps.value = 0;
       await prefs.setString('last_step_date', today);
       await prefs.setInt('daily_steps_accumulated', 0);
+      
+      // Reset Sleep data on new day
+      sleepScore.value = 0;
+      timeInBed.value = 0;
+      wakeCount.value = 0;
+      wakeDuration.value = 0;
+      sleepLatency.value = 0;
+      totalSleep.value = 0;
+      await prefs.setInt('sleep_score', 0);
+      await prefs.setInt('time_in_bed', 0);
+      await prefs.setInt('wake_count', 0);
+      await prefs.setInt('wake_duration', 0);
+      await prefs.setInt('sleep_latency', 0);
+      await prefs.setInt('total_sleep', 0);
     } else {
       steps.value = prefs.getInt('daily_steps_accumulated') ?? 0;
+      
+      // Load stored sleep data
+      sleepScore.value = prefs.getInt('sleep_score') ?? 0;
+      timeInBed.value = prefs.getInt('time_in_bed') ?? 0;
+      wakeCount.value = prefs.getInt('wake_count') ?? 0;
+      wakeDuration.value = prefs.getInt('wake_duration') ?? 0;
+      sleepLatency.value = prefs.getInt('sleep_latency') ?? 0;
+      totalSleep.value = prefs.getInt('total_sleep') ?? 0;
+      debugPrint("📦 Restored Sleep Score: ${sleepScore.value}");
     }
+
+    // Recalculate calories after loading steps to avoid reset to 0
+    calories.value = CalorieCalculator.calculateCalories(
+      steps: steps.value,
+      weightKg: _userWeight,
+      heightCm: _userHeight,
+    );
   }
 
-  Future<void> _handleRingSteps(int ringTotalSteps) async {
+  Future<void> _saveSleepData(String key, int value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(key, value);
+  }
+
+  void _updateTotalSleep() {
+    // Total Sleep = Time in Bed - Sleep Latency - Wake Duration
+    // Ensuring it doesn't go negative
+    totalSleep.value =
+        (timeInBed.value - sleepLatency.value - wakeDuration.value)
+            .clamp(0, 1440);
+    _saveSleepData('total_sleep', totalSleep.value);
+    debugPrint("🧮 Calculated Total Sleep: ${totalSleep.value} mins");
+  }
+
+  void _calculateSleepScore() {
+    // Weighted Sleep Score Calculation (0-100)
+    // 40% Sleep Efficiency + 30% Duration + 15% Latency + 15% Wake Count
+    
+    if (timeInBed.value == 0) {
+      sleepScore.value = 0;
+      _saveSleepData('sleep_score', 0);
+      return;
+    }
+
+    // 1. Sleep Efficiency Score (40 points max)
+    final efficiency = (totalSleep.value / timeInBed.value) * 100;
+    final efficiencyScore = (efficiency.clamp(0, 100) * 0.4).round();
+
+    // 2. Duration Score (30 points max)
+    // Optimal: 420-540 mins (7-9 hours)
+    double durationScore;
+    if (totalSleep.value >= 420 && totalSleep.value <= 540) {
+      durationScore = 30.0; // Perfect range
+    } else if (totalSleep.value < 420) {
+      // Penalize short sleep
+      durationScore = (totalSleep.value / 420 * 30).clamp(0, 30);
+    } else {
+      // Penalize oversleeping (diminishing returns after 9h)
+      final excess = totalSleep.value - 540;
+      durationScore = (30 - (excess / 60 * 5)).clamp(0, 30);
+    }
+
+    // 3. Latency Score (15 points max)
+    // Ideal: < 15 mins, Acceptable: < 30 mins
+    double latencyScore;
+    if (sleepLatency.value <= 15) {
+      latencyScore = 15.0;
+    } else if (sleepLatency.value <= 30) {
+      latencyScore = 15 - ((sleepLatency.value - 15) / 15 * 7.5);
+    } else {
+      latencyScore = (15 - (sleepLatency.value - 30) / 10).clamp(0, 7.5);
+    }
+
+    // 4. Wake Score (15 points max)
+    // Ideal: 0-2 wakes, Acceptable: 3-5 wakes
+    double wakeScore;
+    if (wakeCount.value <= 2) {
+      wakeScore = 15.0;
+    } else if (wakeCount.value <= 5) {
+      wakeScore = 15 - ((wakeCount.value - 2) * 3.0);
+    } else {
+      wakeScore = (15 - (wakeCount.value - 5) * 2.0).clamp(0, 6);
+    }
+
+    // Final Score
+    final finalScore = (efficiencyScore + durationScore + latencyScore + wakeScore)
+        .round()
+        .clamp(0, 100);
+    
+    sleepScore.value = finalScore;
+    _saveSleepData('sleep_score', finalScore);
+    debugPrint("⭐ Calculated Sleep Score: $finalScore (Eff:$efficiencyScore, Dur:${durationScore.round()}, Lat:${latencyScore.round()}, Wake:${wakeScore.round()})");
+  }
+
+  Future<void> _handleRingSteps(int ringValue) async {
+    if (ringValue == 0) return; // Ignore zero values if sent as heartbeat
+
     final prefs = await SharedPreferences.getInstance();
     final today = DateTime.now().toIso8601String().split('T')[0];
     final lastDate = prefs.getString('last_step_date') ?? '';
-    int baseline = prefs.getInt('step_baseline') ?? ringTotalSteps;
 
+    // Date change reset
     if (today != lastDate) {
-      baseline = ringTotalSteps;
+      steps.value = 0;
       await prefs.setString('last_step_date', today);
-      await prefs.setInt('step_baseline', baseline);
+      await prefs.setInt('daily_steps_accumulated', 0);
     }
 
-    // If ring reset (e.g. at midnight)
-    if (ringTotalSteps < baseline) {
-      baseline = 0;
-      await prefs.setInt('step_baseline', 0);
-    }
+    // Purely additive logic: total = prev + current
+    steps.value += ringValue;
+    debugPrint("👟 Cumulative Steps: ${steps.value} (Added +$ringValue)");
 
-    int dailyCount = ringTotalSteps - baseline;
-    steps.value = dailyCount;
-    await prefs.setInt('daily_steps_accumulated', dailyCount);
+    await prefs.setInt('daily_steps_accumulated', steps.value);
 
-    // Calculate calories
+    // Update calories
     calories.value = CalorieCalculator.calculateCalories(
-      steps: dailyCount,
+      steps: steps.value,
       weightKg: _userWeight,
       heightCm: _userHeight,
     );
