@@ -18,6 +18,7 @@ import 'screens/activity_page.dart';
 import 'screens/fitness_goals_page.dart';
 import 'screens/settings_page.dart';
 import 'screens/chatbot_page.dart';
+import 'screens/crypto_wallet_page.dart';
 import 'services/auth_service.dart'; // 👈 Added for token loading
 import 'services/theme_service.dart';
 
@@ -71,6 +72,7 @@ class DePixelApp extends StatelessWidget {
               },
               '/chatbot': (context) => const ChatbotPage(),
               '/activity': (context) => const ActivityPage(),
+              '/cryptoWallet': (context) => const CryptoWalletPage(),
             },
             // 👇 Keeps dynamic Bluetooth connection route logic
             onGenerateRoute: (settings) {
