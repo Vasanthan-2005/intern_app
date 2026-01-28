@@ -21,7 +21,7 @@ class ApiService {
     final token = AuthService.instance.accessToken;
     if (token == null) throw ApiException("Not logged in");
 
-    final url = Uri.parse("$baseUrl/auth/activity/sync");
+    final url = Uri.parse("$baseUrl/activity/sync");
 
     try {
       final response = await http
@@ -55,7 +55,7 @@ class ApiService {
     final dateStr =
         "${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}";
     final url =
-        Uri.parse("$baseUrl/auth/activity/stats?period=$period&date=$dateStr");
+        Uri.parse("$baseUrl/activity/stats?period=$period&date=$dateStr");
 
     try {
       final response = await http.get(

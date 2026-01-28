@@ -26,47 +26,55 @@ class _ActivityPageState extends State<ActivityPage> {
   Future<void> _fetchGraphData() async {
     setState(() => _isLoading = true);
     try {
-      String period = "week"; // Default to week
-      if (_selectedPeriodIndex == 1) period = "month";
+      String period = _selectedPeriodIndex == 0 ? "week" : "month";
 
-      final data = await ApiService.instance.getActivityStats(
+      // 1. Try fetching from Backend API
+      final apiData = await ApiService.instance.getActivityStats(
         period: period,
         date: DateTime.now(),
       );
 
-      // Transform backend data to chart format
-      // Backend returns: [{ "hour": 9, "steps": 100, ... }, ...] depending on period
-      setState(() {
-        _chartData = data.map((e) => e as Map<String, dynamic>).toList();
-      });
+      if (apiData.isNotEmpty) {
+        final transformed = apiData.map((e) {
+          final map = Map<String, dynamic>.from(e as Map);
+          if (map['label'] == null && map['date'] != null) {
+            try {
+              final date = DateTime.parse(map['date'].toString());
+              if (period == "week") {
+                map['label'] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][date.weekday - 1];
+              } else {
+                map['label'] = "${date.day}/${date.month}";
+              }
+            } catch (_) {
+              map['label'] = "";
+            }
+          }
+          return map;
+        }).toList();
+
+        setState(() {
+          _chartData = transformed;
+        });
+      } else {
+        // 2. If API empty, use Local RingService History
+        final localData = await RingService.instance.getActivityGraphData(period);
+        setState(() {
+          _chartData = localData;
+        });
+      }
     } catch (e) {
       debugPrint("Error fetching graph data: $e");
-      // Fallback/Mock data if backend fails/unavailable yet
-      _chartData = _getMockData();
+      // Fallback to local data on error
+      final period = _selectedPeriodIndex == 0 ? "week" : "month";
+      final localData = await RingService.instance.getActivityGraphData(period);
+      setState(() {
+        _chartData = localData;
+      });
     } finally {
       setState(() => _isLoading = false);
     }
   }
 
-  List<Map<String, dynamic>> _getMockData() {
-    if (_selectedPeriodIndex == 0) {
-      // Week: 7 days
-      return List.generate(
-          7,
-          (index) => {
-                "label": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][index],
-                "value": 1500 + (index * 800) % 3000,
-              });
-    } else {
-      // Month: 4 weeks
-      return List.generate(
-          4,
-          (index) => {
-                "label": "Week ${index + 1}",
-                "value": 12000 + (index * 4000) % 8000,
-              });
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -246,9 +254,18 @@ class _ActivityPageState extends State<ActivityPage> {
                     handleBuiltInTouches: true,
                   ),
                   minX: 0,
-                  maxX: (_chartData.length - 1).toDouble(),
+                  maxX: _chartData.isEmpty ? 6 : (_chartData.length - 1).toDouble(),
                   minY: 0,
-                  maxY: _selectedPeriodIndex == 0 ? 5500 : 28000,
+                  maxY: (() {
+                    if (_chartData.isEmpty) return 6000.0;
+                    double max = 0;
+                    for (var d in _chartData) {
+                      final val = (d["steps"] ?? d["value"] ?? 0) as num;
+                      if (val > max) max = val.toDouble();
+                    }
+                    // Minimum 5000 range, or max + 20%
+                    return max < 5000 ? 6000.0 : (max * 1.25);
+                  })(),
                   lineBarsData: [
                     LineChartBarData(
                       spots: _chartData.asMap().entries.map((entry) {

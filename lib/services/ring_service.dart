@@ -702,6 +702,58 @@ class RingService {
     }
   }
 
+  Future<List<Map<String, dynamic>>> getHistoryLogs() async {
+    final prefs = await SharedPreferences.getInstance();
+    List<String> logs = prefs.getStringList('history_logs') ?? [];
+    return logs.map((e) => jsonDecode(e) as Map<String, dynamic>).toList();
+  }
+
+  Future<List<Map<String, dynamic>>> getActivityGraphData(String period) async {
+    final history = await getHistoryLogs();
+    
+    // Add today's live data
+    final todayStr = DateTime.now().toIso8601String().split('T')[0];
+    final todayData = {
+      'date': todayStr,
+      'steps': steps.value,
+      'calories': calories.value,
+      'distance': distance.value,
+    };
+    
+    final fullList = [...history, todayData];
+    
+    if (period == 'week') {
+      // Return last 7 entries
+      int start = fullList.length > 7 ? fullList.length - 7 : 0;
+      final subList = fullList.sublist(start);
+      
+      // Map to graph format
+      return subList.map((e) {
+        final date = DateTime.parse(e['date'] as String);
+        final dayName = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][date.weekday - 1];
+        return {
+          'label': dayName,
+          'steps': e['steps'],
+          'value': e['steps'], // For compatibility
+        };
+      }).toList();
+    } else {
+      // Month: group by week or show last 30 days?
+      // For now, let's show last 30 days or all available up to 30
+      int start = fullList.length > 30 ? fullList.length - 30 : 0;
+      final subList = fullList.sublist(start);
+      
+      return subList.map((e) {
+        final date = DateTime.parse(e['date'] as String);
+        return {
+          'label': "${date.day}/${date.month}",
+          'steps': e['steps'],
+          'value': e['steps'],
+        };
+      }).toList();
+    }
+  }
+
   // --- Workout Control ---
 
   void startWorkout() {
