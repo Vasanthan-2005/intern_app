@@ -2,8 +2,8 @@ import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart'; // 👈 Added for persistence
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'auth_service.dart';
 import 'step_detector.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/calorie_calculator.dart';
 import 'device_service.dart';
 
@@ -16,6 +16,20 @@ class RingService {
       debugPrint("👟 Step Detected! Total: ${steps.value}");
     });
     loadGoals(); // Load initial goals
+    
+    // Auto-sync user health stats from profile
+    AuthService.instance.userProfileNotifier.addListener(_syncFromProfile);
+  }
+
+  void _syncFromProfile() {
+    final user = AuthService.instance.userProfileNotifier.value;
+    if (user != null) {
+      updateUserStats(
+        weight: user['weight']?.toInt() ?? 70,
+        height: user['height']?.toInt() ?? 170,
+        age: user['age']?.toInt() ?? 25,
+      );
+    }
   }
   static final RingService instance = RingService._privateConstructor();
 
@@ -44,19 +58,25 @@ class RingService {
   final ValueNotifier<int> battery = ValueNotifier(0);
   final ValueNotifier<String> statusMessage = ValueNotifier("Disconnected");
   final ValueNotifier<String> firmwareVersion = ValueNotifier("Unknown");
+  final ValueNotifier<double> distance = ValueNotifier(0.0); // 👈 Added distance in km
+  final ValueNotifier<int> duration = ValueNotifier<int>(0); // minutes
 
   // 👇 Added Fitness Goals
   final ValueNotifier<int> stepGoal = ValueNotifier(5000);
   final ValueNotifier<double> distanceGoal = ValueNotifier(5.0); // in km
   final ValueNotifier<int> calorieGoal = ValueNotifier(500); // in kcal
+  final ValueNotifier<int> durationGoal = ValueNotifier(30); // in minutes
 
   // User stats for calorie calculation (defaults)
   int _userWeight = 70;
   int _userHeight = 170;
+  int _userAge = 25;
 
-  void updateUserStats({required int weight, required int height}) {
+  void updateUserStats({required int weight, required int height, int? age}) {
     _userWeight = weight;
     _userHeight = height;
+    if (age != null) _userAge = age;
+    
     // Recalculate if we have steps
     if (steps.value > 0) {
       calories.value = CalorieCalculator.calculateCalories(
@@ -64,7 +84,30 @@ class RingService {
         weightKg: _userWeight,
         heightCm: _userHeight,
       );
+      distance.value = _calculateDistance(steps.value, _userHeight);
     }
+  }
+
+  String getHeartRateZoneLabel(int hr) {
+    if (hr <= 40) return "Resting";
+    
+    // MHR = 220 - Age (Standard formula)
+    final int mhr = 220 - _userAge;
+    final double intensity = hr / mhr;
+
+    if (intensity < 0.5) return "Warm up";
+    if (intensity < 0.6) return "Zone 1 (Very Light)";
+    if (intensity < 0.7) return "Zone 2 (Light)";
+    if (intensity < 0.8) return "Zone 3 (Moderate)";
+    if (intensity < 0.9) return "Zone 4 (Hard)";
+    return "Zone 5 (Maximum)";
+  }
+
+  double _calculateDistance(int steps, int heightCm) {
+    // Basic stride length estimation: height * 0.414 for men, 0.413 for women
+    // Using 0.4135 as a neutral average
+    double strideLengthMeters = (heightCm / 100.0) * 0.4135;
+    return (steps * strideLengthMeters) / 1000.0;
   }
 
   /// Little-endian unsigned integer parser:
@@ -385,7 +428,8 @@ class RingService {
       stepGoal.value = prefs.getInt('step_goal') ?? 5000;
       distanceGoal.value = prefs.getDouble('distance_goal') ?? 5.0;
       calorieGoal.value = prefs.getInt('calorie_goal') ?? 500;
-      debugPrint("🎯 Goals loaded: Steps:${stepGoal.value}, Dist:${distanceGoal.value}, Cal:${calorieGoal.value}");
+      durationGoal.value = prefs.getInt('duration_goal') ?? 30;
+      debugPrint("🎯 Goals loaded: Steps:${stepGoal.value}, Dist:${distanceGoal.value}, Cal:${calorieGoal.value}, Dur:${durationGoal.value}");
     } catch (e) {
       debugPrint("Error loading goals: $e");
     }
@@ -418,6 +462,16 @@ class RingService {
       await prefs.setInt('calorie_goal', newGoal);
     } catch (e) {
       debugPrint("Error saving calorie goal: $e");
+    }
+  }
+
+  Future<void> updateDurationGoal(int newGoal) async {
+    durationGoal.value = newGoal;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('duration_goal', newGoal);
+    } catch (e) {
+      debugPrint("Error saving duration goal: $e");
     }
   }
 
@@ -459,12 +513,13 @@ class RingService {
       debugPrint("📦 Restored Sleep Score: ${sleepScore.value}");
     }
 
-    // Recalculate calories after loading steps to avoid reset to 0
+    // Recalculate calories and distance after loading steps to avoid reset to 0
     calories.value = CalorieCalculator.calculateCalories(
       steps: steps.value,
       weightKg: _userWeight,
       heightCm: _userHeight,
     );
+    distance.value = _calculateDistance(steps.value, _userHeight);
   }
 
   Future<void> _saveSleepData(String key, int value) async {
@@ -562,12 +617,13 @@ class RingService {
 
     await prefs.setInt('daily_steps_accumulated', steps.value);
 
-    // Update calories
+    // Update calories and distance
     calories.value = CalorieCalculator.calculateCalories(
       steps: steps.value,
       weightKg: _userWeight,
       heightCm: _userHeight,
     );
+    distance.value = _calculateDistance(steps.value, _userHeight);
   }
 
   Future<void> _saveLocalDailySteps(int count) async {

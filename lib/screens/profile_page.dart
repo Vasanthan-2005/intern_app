@@ -803,7 +803,7 @@ class _ProfilePageState extends State<ProfilePage> {
                                     .withOpacity(0.5),
                               ),
                               onTap: () {
-                                Navigator.pushNamed(context, '/fitness-goals');
+                                Navigator.pushNamed(context, '/set-goals');
                               },
                             ),
                           ],

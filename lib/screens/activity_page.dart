@@ -127,7 +127,6 @@ class _ActivityPageState extends State<ActivityPage> {
                 ),
               ],
             ),
-            const SizedBox(height: 24),
             ValueListenableBuilder<int>(
               valueListenable: RingService.instance.stepGoal,
               builder: (context, goal, _) {

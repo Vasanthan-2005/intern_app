@@ -16,6 +16,7 @@ import 'screens/sleep_page_with_nav.dart';
 import 'screens/forgot_password_page.dart';
 import 'screens/activity_page.dart';
 import 'screens/fitness_goals_page.dart';
+import 'screens/set_goals_page.dart';
 import 'screens/settings_page.dart';
 import 'screens/chatbot_page.dart';
 import 'screens/crypto_wallet_page.dart';
@@ -73,6 +74,7 @@ class DePixelApp extends StatelessWidget {
               '/chatbot': (context) => const ChatbotPage(),
               '/activity': (context) => const ActivityPage(),
               '/fitness-goals': (context) => const FitnessGoalsPage(),
+              '/set-goals': (context) => const SetGoalsPage(),
               '/cryptoWallet': (context) => const CryptoWalletPage(),
             },
             // 👇 Keeps dynamic Bluetooth connection route logic

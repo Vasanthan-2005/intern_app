@@ -268,191 +268,107 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  bool _vibrationEnabled = true;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Theme.of(context).colorScheme.background,
       appBar: AppBar(
-        automaticallyImplyLeading: !widget.isTab,
-        title: const Text("Settings"),
+        backgroundColor: Theme.of(context).colorScheme.background,
+        elevation: 0,
+        centerTitle: true,
+        leading: IconButton(
+          icon: Icon(Icons.arrow_back, color: Theme.of(context).colorScheme.onBackground),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: Text(
+          "Device",
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+        ),
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(24.0),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // App Info Section
-            _sectionHeader("App Information"),
-            _infoTile("App Version", "$_appVersion ($_buildNumber)"),
-            
-            // Firmware Version
+            // Connection Status Section
+            ValueListenableBuilder<int>(
+              valueListenable: RingService.instance.battery,
+              builder: (context, battery, _) {
+                return _buildSimpleRow("Battery", "$battery%");
+              },
+            ),
+            const SizedBox(height: 20),
             ValueListenableBuilder<String>(
-              valueListenable: RingService.instance.firmwareVersion,
-              builder: (context, fwVer, _) {
-                 if (fwVer == "Unknown" && _targetDevice == null) {
-                    return const SizedBox.shrink(); // Don't show if disconnected
-                 }
-                 return Padding(
-                   padding: const EdgeInsets.only(top: 16),
-                   child: _infoTile("Firmware Version", fwVer),
-                 );
+              valueListenable: RingService.instance.statusMessage,
+              builder: (context, status, _) {
+                bool isConnected = status.contains("Connected") || status.contains("Heart Rate");
+                return _buildSimpleRow("Bluetooth", isConnected ? "Connected" : "Disconnected", 
+                  valueColor: isConnected ? null : Colors.red);
               },
             ),
             
             const SizedBox(height: 32),
-
-            // Theme Section
-            _sectionHeader("Appearance"),
-
-            AnimatedBuilder(
-              animation: ThemeService.instance,
-              builder: (context, _) {
-                final isDark = ThemeService.instance.isDarkMode;
-                return Container(
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).cardTheme.color,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Theme.of(context).dividerColor.withOpacity(0.1)),
+            _sectionHeader("Settings"),
+            const SizedBox(height: 16),
+            
+            // Firmware Section
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text("Firmware update", style: Theme.of(context).textTheme.bodyLarge),
+                ElevatedButton(
+                  onPressed: _isCheckingUpdate || _isDownloading ? null : _checkForUpdate,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Theme.of(context).colorScheme.surfaceVariant,
+                    foregroundColor: Theme.of(context).colorScheme.onSurface,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   ),
-                  child: SwitchListTile(
-                    title: const Text("Dark Mode"),
-                    secondary: Icon(isDark ? Icons.dark_mode : Icons.light_mode),
-                    value: isDark,
-                    onChanged: (val) {
-                      ThemeService.instance.toggleTheme();
-                    },
-                  ),
-                );
-              }
+                  child: Text(_isCheckingUpdate ? "..." : "Update"),
+                ),
+              ],
+            ),
+            
+            // Update Progress / State (keep existing logic but minimal UI)
+            if (_isDownloading || _updateAvailable || _downloadedFirmwareFile != null)
+              _buildUpdateUI(),
+
+            const SizedBox(height: 12),
+            
+            // Vibration Switch
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text("Vibration", style: Theme.of(context).textTheme.bodyLarge),
+                Switch(
+                  value: _vibrationEnabled,
+                  onChanged: (val) {
+                    setState(() => _vibrationEnabled = val);
+                  },
+                  activeColor: Theme.of(context).colorScheme.primary,
+                ),
+              ],
             ),
 
             const SizedBox(height: 32),
-
-            // Firmware Update Section
-            // Firmware Update Section
-            _sectionHeader("Firmware"),
+            _sectionHeader("Device info"),
+            const SizedBox(height: 16),
             
-            // Check For Update / Download / Install UI
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Theme.of(context).cardTheme.color,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Theme.of(context).dividerColor.withOpacity(0.1)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                   // 1. Status Text
-                   if (_isCheckingUpdate)
-                      const Row(children: [CircularProgressIndicator.adaptive(), SizedBox(width: 16), Text("Checking for updates...")])
-                   else if (_isDownloading)
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text("Downloading Update...", style: TextStyle(fontWeight: FontWeight.bold)),
-                          const SizedBox(height: 8),
-                          LinearProgressIndicator(value: _downloadProgress),
-                          const SizedBox(height: 4),
-                          Text("${(_downloadProgress * 100).toInt()}%"),
-                        ],
-                      )
-                   else if (_downloadedFirmwareFile != null)
-                      Row(
-                        children: [
-                          const Icon(Icons.check_circle, color: Colors.green),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text("Ready to Install: ${_latestFirmwareInfo?['latest_version']}", style: const TextStyle(fontWeight: FontWeight.bold)),
-                                if (_latestFirmwareInfo?['mandatory'] == true)
-                                  const Text("Mandatory Update", style: TextStyle(color: Colors.red, fontSize: 10)),
-                              ],
-                            ),
-                          ),
-                        ],
-                      )
-                   else if (_updateAvailable)
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text("New Version Available: ${_latestFirmwareInfo?['latest_version']}", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green)),
-                          if (_latestFirmwareInfo?['release_notes'] != null)
-                             Padding(
-                               padding: const EdgeInsets.only(top: 4, bottom: 8),
-                               child: Text(_latestFirmwareInfo!['release_notes'], style: const TextStyle(fontSize: 12)),
-                             ),
-                        ],
-                      )
-                   else 
-                      const Text("Firmware is up to date"),
-
-                   const SizedBox(height: 16),
-
-                   // 2. Action Buttons
-                   ValueListenableBuilder<bool>(
-                      valueListenable: FirmwareUpdateService.instance.isUpdating,
-                      builder: (context, isUpdating, _) {
-                         if (isUpdating) {
-                           return Column(
-                              children: [
-                                const LinearProgressIndicator(),
-                                const SizedBox(height: 8),
-                                ValueListenableBuilder<double>(
-                                   valueListenable: FirmwareUpdateService.instance.progress,
-                                   builder: (ctx, prog, _) => LinearProgressIndicator(value: prog, minHeight: 6),
-                                ),
-                                const SizedBox(height: 8),
-                                ValueListenableBuilder<String>(
-                                  valueListenable: FirmwareUpdateService.instance.status,
-                                  builder: (ctx, status, _) => Text(status, style: const TextStyle(color: Colors.grey, fontSize: 12)),
-                                ),
-                                TextButton(
-                                  onPressed: FirmwareUpdateService.instance.cancel,
-                                  child: const Text("Cancel Update", style: TextStyle(color: Colors.red)),
-                                )
-                              ],
-                           );
-                         }
-
-                         if (_isCheckingUpdate || _isDownloading) return const SizedBox.shrink();
-
-                         if (_downloadedFirmwareFile != null) {
-                            return SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(backgroundColor: Colors.blue, foregroundColor: Colors.white),
-                                icon: const Icon(Icons.system_update),
-                                label: const Text("Update Firmware Now"),
-                                onPressed: _startOTAWithDownloadedFile,
-                              ),
-                            );
-                         }
-
-                         if (_updateAvailable) {
-                            return SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton.icon(
-                                icon: const Icon(Icons.download),
-                                label: const Text("Download Update"),
-                                onPressed: _downloadUpdate,
-                              ),
-                            );
-                         }
-
-                         return SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton(
-                              onPressed: _checkForUpdate, 
-                              child: const Text("Check for Updates")
-                            ),
-                         );
-                      }
-                   ),
-                ],
-              ),
+            ValueListenableBuilder<String>(
+              valueListenable: RingService.instance.deviceName,
+              builder: (context, name, _) => _buildSimpleRow("Device name", name),
+            ),
+            const SizedBox(height: 24),
+            _buildSimpleRow("Serial number", "1234567890"),
+            const SizedBox(height: 24),
+            _buildSimpleRow("Model", "Vital"),
+            const SizedBox(height: 24),
+            ValueListenableBuilder<String>(
+              valueListenable: RingService.instance.firmwareVersion,
+              builder: (context, version, _) => _buildSimpleRow("Software version", version),
             ),
           ],
         ),
@@ -460,40 +376,61 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _sectionHeader(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Text(
-        title.toUpperCase(),
-        style: const TextStyle(
-          color: Colors.grey,
-          fontSize: 12,
-          fontWeight: FontWeight.bold,
-          letterSpacing: 1.2,
+  Widget _buildSimpleRow(String title, String value, {Color? valueColor}) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(title, style: Theme.of(context).textTheme.bodyLarge),
+        Text(
+          value,
+          style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                fontWeight: FontWeight.w500,
+                color: valueColor ?? Theme.of(context).colorScheme.onBackground,
+              ),
         ),
-      ),
+      ],
     );
   }
 
-  Widget _infoTile(String title, String value) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardTheme.color, // Dynamic card color
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Theme.of(context).dividerColor.withOpacity(0.1)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(title, style: Theme.of(context).textTheme.bodyMedium),
-          Text(
-            value, 
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-              color: Theme.of(context).textTheme.titleMedium?.color
-            ),
+  Widget _sectionHeader(String title) {
+    return Text(
+      title,
+      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.bold,
+            fontSize: 20,
           ),
+    );
+  }
+
+  Widget _buildUpdateUI() {
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceVariant.withOpacity(0.3),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+           if (_isDownloading)
+              Column(
+                children: [
+                  LinearProgressIndicator(value: _downloadProgress),
+                  const SizedBox(height: 8),
+                  Text("Downloading... ${(_downloadProgress * 100).toInt()}%"),
+                ],
+              )
+           else if (_downloadedFirmwareFile != null)
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _startOTAWithDownloadedFile,
+                  child: const Text("Install Update"),
+                ),
+              )
+           else if (_updateAvailable)
+              Text("New version ${_latestFirmwareInfo?['latest_version']} available!", 
+                style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold)),
         ],
       ),
     );
