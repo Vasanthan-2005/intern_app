@@ -15,7 +15,7 @@ class RingService {
       _saveLocalDailySteps(steps.value);
       debugPrint("👟 Step Detected! Total: ${steps.value}");
     });
-    loadDailySteps(); // Load initial steps
+    loadGoals(); // Load initial goals
   }
   static final RingService instance = RingService._privateConstructor();
 
@@ -45,8 +45,10 @@ class RingService {
   final ValueNotifier<String> statusMessage = ValueNotifier("Disconnected");
   final ValueNotifier<String> firmwareVersion = ValueNotifier("Unknown");
 
-  // 👇 Added Step Goal
+  // 👇 Added Fitness Goals
   final ValueNotifier<int> stepGoal = ValueNotifier(5000);
+  final ValueNotifier<double> distanceGoal = ValueNotifier(5.0); // in km
+  final ValueNotifier<int> calorieGoal = ValueNotifier(500); // in kcal
 
   // User stats for calorie calculation (defaults)
   int _userWeight = 70;
@@ -377,23 +379,45 @@ class RingService {
   }
 
   // 👇 Goal Management
-  Future<void> loadGoal() async {
+  Future<void> loadGoals() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final savedGoal = prefs.getInt('step_goal') ?? 5000;
-      stepGoal.value = savedGoal;
+      stepGoal.value = prefs.getInt('step_goal') ?? 5000;
+      distanceGoal.value = prefs.getDouble('distance_goal') ?? 5.0;
+      calorieGoal.value = prefs.getInt('calorie_goal') ?? 500;
+      debugPrint("🎯 Goals loaded: Steps:${stepGoal.value}, Dist:${distanceGoal.value}, Cal:${calorieGoal.value}");
     } catch (e) {
-      debugPrint("Error loading goal: $e");
+      debugPrint("Error loading goals: $e");
     }
   }
 
-  Future<void> updateGoal(int newGoal) async {
+  Future<void> updateStepGoal(int newGoal) async {
     stepGoal.value = newGoal;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('step_goal', newGoal);
     } catch (e) {
-      debugPrint("Error saving goal: $e");
+      debugPrint("Error saving step goal: $e");
+    }
+  }
+
+  Future<void> updateDistanceGoal(double newGoal) async {
+    distanceGoal.value = newGoal;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble('distance_goal', newGoal);
+    } catch (e) {
+      debugPrint("Error saving distance goal: $e");
+    }
+  }
+
+  Future<void> updateCalorieGoal(int newGoal) async {
+    calorieGoal.value = newGoal;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('calorie_goal', newGoal);
+    } catch (e) {
+      debugPrint("Error saving calorie goal: $e");
     }
   }
 

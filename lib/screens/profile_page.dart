@@ -799,10 +799,11 @@ class _ProfilePageState extends State<ProfilePage> {
                                 size: 20,
                                 color: Theme.of(context)
                                     .colorScheme
-                                    .onSurfaceVariant,
+                                    .onSurfaceVariant
+                                    .withOpacity(0.5),
                               ),
                               onTap: () {
-                                Navigator.pushNamed(context, "/fitness_goals");
+                                Navigator.pushNamed(context, '/fitness-goals');
                               },
                             ),
                           ],

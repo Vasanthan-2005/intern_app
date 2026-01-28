@@ -11,9 +11,9 @@ class FitnessGoalsPage extends StatefulWidget {
 
 class _FitnessGoalsPageState extends State<FitnessGoalsPage> {
   // Method to show dialog and update goal
-  void _showSetGoalDialog(BuildContext context, String title,
-      ValueNotifier<int> goalNotifier, Function(int) onSave) {
-    int currentGoal = goalNotifier.value;
+  void _showSetGoalDialog(BuildContext context, String title, double currentGoal,
+      Function(double) onSave,
+      {bool isDecimal = false}) {
     final controller = TextEditingController(text: currentGoal.toString());
 
     showDialog(
@@ -23,12 +23,17 @@ class _FitnessGoalsPageState extends State<FitnessGoalsPage> {
           title: Text("Set $title Goal"),
           content: TextField(
             controller: controller,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            keyboardType:
+                isDecimal ? TextInputType.numberWithOptions(decimal: true) : TextInputType.number,
+            inputFormatters: [
+              isDecimal
+                  ? FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
+                  : FilteringTextInputFormatter.digitsOnly
+            ],
             decoration: InputDecoration(
               labelText: "$title Goal",
               border: const OutlineInputBorder(),
-              suffixText: title == "Distance" ? "km" : null, // Mock unit logic
+              suffixText: title == "Distance" ? "km" : (title == "Calories" ? "kcal" : null),
             ),
           ),
           actions: [
@@ -38,7 +43,7 @@ class _FitnessGoalsPageState extends State<FitnessGoalsPage> {
             ),
             ElevatedButton(
               onPressed: () {
-                final newValue = int.tryParse(controller.text);
+                final newValue = double.tryParse(controller.text);
                 if (newValue != null && newValue > 0) {
                   onSave(newValue);
                   Navigator.pop(context);
@@ -80,10 +85,12 @@ class _FitnessGoalsPageState extends State<FitnessGoalsPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildSectionHeader(context, "Exercise Mode"),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             _buildTile(
               context,
-              icon: Icons.play_arrow_outlined,
+              icon: Icons.play_arrow_rounded,
+              iconColor: Colors.indigo.shade600,
+              iconBgColor: Colors.indigo.withOpacity(0.1),
               title: "Start Workout",
               subtitle:
                   "Auto-detects workouts like running, cycling, and swimming",
@@ -98,66 +105,110 @@ class _FitnessGoalsPageState extends State<FitnessGoalsPage> {
               builder: (context, goal, _) {
                 return _buildTile(
                   context,
-                  icon: Icons.directions_walk,
+                  icon: Icons.directions_walk_rounded,
+                  iconColor: Colors.green.shade600,
+                  iconBgColor: Colors.green.withOpacity(0.1),
                   title: "Steps",
-                  subtitle: "Current Goal: $goal steps",
+                  subtitle: "Daily goal: $goal steps",
                   onTap: () => _showSetGoalDialog(
                     context,
                     "Steps",
-                    RingService.instance.stepGoal,
+                    goal.toDouble(),
                     (newGoal) {
-                      RingService.instance.updateGoal(newGoal);
+                      RingService.instance.updateStepGoal(newGoal.toInt());
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
-                            content: Text("Steps goal updated to $newGoal")),
+                            content: Text("Steps goal updated to ${newGoal.toInt()}")),
                       );
                     },
                   ),
                 );
               },
             ),
-            const SizedBox(height: 12),
-            _buildTile(
-              context,
-              icon: Icons.location_on_outlined,
-              title: "Distance",
-              subtitle: "Set distance goals for your runs or walks",
-              onTap: () {},
+            // Dynamic Distance Tile
+            ValueListenableBuilder<double>(
+              valueListenable: RingService.instance.distanceGoal,
+              builder: (context, goal, _) {
+                return _buildTile(
+                  context,
+                  icon: Icons.location_on_rounded,
+                  iconColor: Colors.blue.shade600,
+                  iconBgColor: Colors.blue.withOpacity(0.1),
+                  title: "Distance",
+                  subtitle: "Daily goal: $goal km",
+                  onTap: () => _showSetGoalDialog(
+                    context,
+                    "Distance",
+                    goal,
+                    (newGoal) {
+                      RingService.instance.updateDistanceGoal(newGoal);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                            content: Text("Distance goal updated to $newGoal km")),
+                      );
+                    },
+                    isDecimal: true,
+                  ),
+                );
+              },
             ),
-            const SizedBox(height: 12),
-            _buildTile(
-              context,
-              icon: Icons.local_fire_department_outlined,
-              title: "Calories",
-              subtitle: "Set calorie burn goals for your workouts",
-              onTap: () {},
+            // Dynamic Calories Tile
+            ValueListenableBuilder<int>(
+              valueListenable: RingService.instance.calorieGoal,
+              builder: (context, goal, _) {
+                return _buildTile(
+                  context,
+                  icon: Icons.local_fire_department_rounded,
+                  iconColor: Colors.orange.shade700,
+                  iconBgColor: Colors.orange.withOpacity(0.1),
+                  title: "Calories",
+                  subtitle: "Daily goal: $goal kcal",
+                  onTap: () => _showSetGoalDialog(
+                    context,
+                    "Calories",
+                    goal.toDouble(),
+                    (newGoal) {
+                      RingService.instance.updateCalorieGoal(newGoal.toInt());
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                            content: Text("Calories goal updated to ${newGoal.toInt()} kcal")),
+                      );
+                    },
+                  ),
+                );
+              },
             ),
             const SizedBox(height: 24),
             _buildSectionHeader(context, "Safety Alerts"),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             _buildTile(
               context,
-              icon: Icons.favorite_border,
+              icon: Icons.favorite_rounded,
+              iconColor: Colors.red.shade400,
+              iconBgColor: Colors.red.withOpacity(0.1),
               title: "High Heart Rate",
-              subtitle: "Receive alerts for high heart rate during workouts",
+              subtitle: "Alert when HR exceeds safety limits",
               onTap: () {},
             ),
-            const SizedBox(height: 12),
             _buildTile(
               context,
-              icon: Icons.water_drop_outlined,
+              icon: Icons.water_drop_rounded,
+              iconColor: Colors.cyan.shade600,
+              iconBgColor: Colors.cyan.withOpacity(0.1),
               title: "Low SpO2",
-              subtitle: "Get notified if your SpO2 drops below a safe level",
+              subtitle: "Alert when SpO2 drops below safe level",
               onTap: () {},
             ),
             const SizedBox(height: 24),
             _buildSectionHeader(context, "Gesture Controls"),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             _buildTile(
               context,
-              icon: Icons.pan_tool_alt_outlined,
+              icon: Icons.touch_app_rounded,
+              iconColor: Colors.purple.shade400,
+              iconBgColor: Colors.purple.withOpacity(0.1),
               title: "Flick/Swipe",
-              subtitle: "Flick or swipe to pause/resume workouts",
+              subtitle: "Pause or resume workouts with gestures",
               onTap: () {},
             ),
             const SizedBox(height: 24),
@@ -168,12 +219,16 @@ class _FitnessGoalsPageState extends State<FitnessGoalsPage> {
   }
 
   Widget _buildSectionHeader(BuildContext context, String title) {
-    return Text(
-      title,
-      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.bold,
-            color: Theme.of(context).colorScheme.onBackground,
-          ),
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, bottom: 8),
+      child: Text(
+        title.toUpperCase(),
+        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w900,
+              letterSpacing: 1.2,
+              color: Theme.of(context).colorScheme.primary.withOpacity(0.8),
+            ),
+      ),
     );
   }
 
@@ -183,32 +238,50 @@ class _FitnessGoalsPageState extends State<FitnessGoalsPage> {
     required String title,
     required String subtitle,
     required VoidCallback onTap,
+    Color? iconColor,
+    Color? iconBgColor,
   }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Container(
+      margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(isDark ? 0.3 : 0.05),
+            blurRadius: 15,
+            offset: const Offset(0, 8),
+          ),
+        ],
+        border: Border.all(
+          color: Theme.of(context).colorScheme.onSurface.withOpacity(0.05),
+          width: 1,
+        ),
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
+          onTap: () {
+            HapticFeedback.lightImpact();
+            onTap();
+          },
+          borderRadius: BorderRadius.circular(20),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceVariant,
-                    borderRadius: BorderRadius.circular(8),
+                    color: iconBgColor ?? Theme.of(context).colorScheme.primaryContainer.withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(15),
                   ),
                   child: Icon(
                     icon,
-                    size: 24,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    size: 26,
+                    color: iconColor ?? Theme.of(context).colorScheme.primary,
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -218,23 +291,25 @@ class _FitnessGoalsPageState extends State<FitnessGoalsPage> {
                     children: [
                       Text(
                         title,
-                        style:
-                            Theme.of(context).textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.5,
+                            ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         subtitle,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                              height: 1.3,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w500,
                             ),
                       ),
                     ],
                   ),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant.withOpacity(0.4),
                 ),
               ],
             ),

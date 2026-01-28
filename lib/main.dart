@@ -72,6 +72,7 @@ class DePixelApp extends StatelessWidget {
               },
               '/chatbot': (context) => const ChatbotPage(),
               '/activity': (context) => const ActivityPage(),
+              '/fitness-goals': (context) => const FitnessGoalsPage(),
               '/cryptoWallet': (context) => const CryptoWalletPage(),
             },
             // 👇 Keeps dynamic Bluetooth connection route logic
