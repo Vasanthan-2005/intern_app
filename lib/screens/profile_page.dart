@@ -371,25 +371,36 @@ class _ProfilePageState extends State<ProfilePage> {
     required String label,
     required String? value,
     required String placeholder,
+    required IconData icon,
+    required Color iconColor,
     required VoidCallback onTap,
     String? unit,
   }) {
+    final colorScheme = Theme.of(context).colorScheme;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(4),
+      borderRadius: BorderRadius.circular(16),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceVariant,
-          borderRadius: BorderRadius.circular(4),
+          color: colorScheme.surfaceVariant.withOpacity(0.3),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color:
-                Theme.of(context).colorScheme.onSurfaceVariant.withOpacity(0.1),
+            color: colorScheme.outlineVariant.withOpacity(0.5),
             width: 1,
           ),
         ),
         child: Row(
           children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: iconColor.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: iconColor, size: 20),
+            ),
+            const SizedBox(width: 16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -398,31 +409,27 @@ class _ProfilePageState extends State<ProfilePage> {
                     label,
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           fontSize: 11,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.onSurfaceVariant,
                         ),
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 2),
                   Text(
                     value != null ? '$value${unit ?? ''}' : placeholder,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                           color: value != null
-                              ? Theme.of(context).colorScheme.onSurface
-                              : Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant
-                                  .withOpacity(0.6),
-                          fontSize: 14,
+                              ? colorScheme.onSurface
+                              : colorScheme.onSurfaceVariant.withOpacity(0.6),
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
                         ),
                   ),
                 ],
               ),
             ),
             Icon(
-              Icons.chevron_right,
-              color: Theme.of(context)
-                  .colorScheme
-                  .onSurfaceVariant
-                  .withOpacity(0.5),
+              Icons.chevron_right_rounded,
+              color: colorScheme.onSurfaceVariant.withOpacity(0.5),
               size: 18,
             ),
           ],
@@ -433,316 +440,193 @@ class _ProfilePageState extends State<ProfilePage> {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.background,
-      body: SafeArea(
-        child: _isLoading
-            ? const Center(
-                child: CircularProgressIndicator(),
-              )
-            : SingleChildScrollView(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Header
-                    Row(
-                      children: [
-                        IconButton(
-                          icon: Icon(
-                            Icons.arrow_back,
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
-                          onPressed: () {
-                            // Profile page is part of RootPage, so back button should switch to home tab
-                            if (widget.onNavigateToHome != null) {
-                              widget.onNavigateToHome!();
-                            } else if (Navigator.canPop(context)) {
-                              Navigator.pop(context);
-                            }
-                          },
-                        ),
-                        Expanded(
-                          child: Text(
-                            "Profile",
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                        ),
-                        IconButton(
-                          icon: Icon(
-                            Icons.settings,
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
-                          onPressed: () {
-                            Navigator.pushNamed(
-                              context,
-                              '/settings',
-                              arguments: null,
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-
-                    // Avatar - minimal, professional with upload option
-                    Center(
-                      child: Stack(
-                        children: [
-                          Container(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant
-                                    .withOpacity(0.15),
-                                width: 1,
-                              ),
-                            ),
-                            child: CircleAvatar(
-                              radius: 46,
-                              backgroundImage: _selectedImageFile != null
-                                  ? FileImage(_selectedImageFile!)
-                                  : (_profilePictureUrl != null &&
-                                              _profilePictureUrl!.isNotEmpty
-                                          ? NetworkImage(_profilePictureUrl!)
-                                          : const AssetImage(
-                                              "assets/images/profile.png"))
-                                      as ImageProvider,
-                              backgroundColor: Colors.transparent,
-                            ),
-                          ),
-                          Positioned(
-                            bottom: 0,
-                            right: 0,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.primary,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Theme.of(context).colorScheme.surface,
-                                  width: 2,
-                                ),
-                              ),
-                              child: IconButton(
-                                icon: _isUploadingImage
-                                    ? const SizedBox(
-                                        width: 16,
-                                        height: 16,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          valueColor:
-                                              AlwaysStoppedAnimation<Color>(
-                                                  Colors.white),
-                                        ),
-                                      )
-                                    : const Icon(
-                                        Icons.camera_alt,
-                                        size: 16,
-                                        color: Colors.white,
-                                      ),
-                                onPressed: _isUploadingImage
-                                    ? null
-                                    : _pickAndUploadImage,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 32,
-                                  minHeight: 32,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Name (from user data)
-                    FutureBuilder<Map<String, dynamic>>(
-                      future: AuthService.instance.me(),
-                      builder: (context, snapshot) {
-                        if (snapshot.hasData) {
-                          final firstName = snapshot.data!['first_name'] ?? '';
-                          final lastName = snapshot.data!['last_name'] ?? '';
-                          return Center(
-                            child: Text(
-                              '$firstName $lastName',
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
-                          );
-                        }
-                        return const SizedBox.shrink();
-                      },
-                    ),
-                    const SizedBox(height: 32),
-
-                    // Error message - minimal, clinical
-                    if (_errorMessage != null)
+      backgroundColor: colorScheme.surface,
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // --- Header with Gradient and Overlapping Avatar ---
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 10),
-                        margin: const EdgeInsets.only(bottom: 16),
+                        height: 200,
+                        width: double.infinity,
                         decoration: BoxDecoration(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .error
-                              .withOpacity(0.08),
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .error
-                                .withOpacity(0.2),
-                            width: 1,
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              colorScheme.primary,
+                              colorScheme.primary.withOpacity(0.85),
+                              colorScheme.secondary.withOpacity(0.9),
+                            ],
                           ),
+                          borderRadius: const BorderRadius.only(
+                            bottomLeft: Radius.circular(32),
+                            bottomRight: Radius.circular(32),
+                          ),
+                        ),
+                        child: SafeArea(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                IconButton(
+                                  icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 20),
+                                  onPressed: () {
+                                    if (widget.onNavigateToHome != null) {
+                                      widget.onNavigateToHome!();
+                                    } else if (Navigator.canPop(context)) {
+                                      Navigator.pop(context);
+                                    }
+                                  },
+                                ),
+                                const Spacer(),
+                                Text(
+                                  "Profile",
+                                  style: textTheme.titleLarge?.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                                const Spacer(),
+                                IconButton(
+                                  icon: const Icon(Icons.settings_outlined, color: Colors.black),
+                                  onPressed: () => Navigator.pushNamed(context, '/settings', arguments: null),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        bottom: -45,
+                        left: 0,
+                        right: 0,
+                        child: Center(
+                          child: Stack(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(4),
+                                decoration: BoxDecoration(
+                                  color: colorScheme.surface,
+                                  shape: BoxShape.circle,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withOpacity(0.1),
+                                      blurRadius: 15,
+                                      offset: const Offset(0, 8),
+                                    ),
+                                  ],
+                                ),
+                                child: CircleAvatar(
+                                  radius: 50,
+                                  backgroundImage: _selectedImageFile != null
+                                      ? FileImage(_selectedImageFile!)
+                                      : (_profilePictureUrl != null && _profilePictureUrl!.isNotEmpty
+                                          ? NetworkImage(_profilePictureUrl!)
+                                          : const AssetImage("assets/images/profile.png")) as ImageProvider,
+                                  backgroundColor: colorScheme.surfaceVariant,
+                                ),
+                              ),
+                              Positioned(
+                                bottom: 0,
+                                right: 0,
+                                child: GestureDetector(
+                                  onTap: _isUploadingImage ? null : _pickAndUploadImage,
+                                  child: Container(
+                                    height: 32,
+                                    width: 32,
+                                    decoration: BoxDecoration(
+                                      color: colorScheme.primary,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: colorScheme.surface, width: 2),
+                                    ),
+                                    child: _isUploadingImage
+                                        ? const Padding(
+                                            padding: EdgeInsets.all(6.0),
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                            ),
+                                          )
+                                        : const Icon(Icons.camera_alt_rounded, size: 16, color: Colors.white),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  const SizedBox(height: 55),
+
+                  // Name Display
+                  FutureBuilder<Map<String, dynamic>>(
+                    future: AuthService.instance.me(),
+                    builder: (context, snapshot) {
+                      final name = snapshot.hasData
+                          ? "${snapshot.data!['first_name'] ?? ''} ${snapshot.data!['last_name'] ?? ''}"
+                          : "User";
+                      return Center(
+                        child: Column(
+                          children: [
+                            Text(
+                              name,
+                              style: textTheme.titleLarge?.copyWith(
+                                fontWeight: FontWeight.w900,
+                                color: colorScheme.onSurface,
+                              ),
+                            ),
+                            if (_hasUnsavedChanges)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  "You have unsaved changes",
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: colorScheme.primary,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+
+                  const SizedBox(height: 24),
+
+                  // Info Message (Error/Clinical)
+                  if (_errorMessage != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: colorScheme.errorContainer.withOpacity(0.6),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: colorScheme.error.withOpacity(0.2)),
                         ),
                         child: Row(
                           children: [
-                            Icon(
-                              Icons.error_outline,
-                              size: 14,
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                            const SizedBox(width: 8),
+                            Icon(Icons.error_outline_rounded, color: colorScheme.error, size: 18),
+                            const SizedBox(width: 12),
                             Expanded(
                               child: Text(
                                 _errorMessage!,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(
-                                      color:
-                                          Theme.of(context).colorScheme.error,
-                                      fontSize: 11,
-                                    ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                    // Personal Information Card
-                    Card(
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  "Personal Information",
-                                  style:
-                                      Theme.of(context).textTheme.titleMedium,
-                                ),
-                                if (_hasUnsavedChanges)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .primary
-                                          .withOpacity(0.08),
-                                      borderRadius: BorderRadius.circular(3),
-                                      border: Border.all(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .primary
-                                            .withOpacity(0.2),
-                                        width: 1,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      "Unsaved",
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelSmall
-                                          ?.copyWith(
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .primary,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 20),
-                            _buildFormField(
-                              label: "Gender",
-                              value: _gender,
-                              placeholder: "Select gender",
-                              onTap: _showGenderPicker,
-                            ),
-                            const SizedBox(height: 12),
-                            _buildFormField(
-                              label: "Age",
-                              value: _age?.toString(),
-                              placeholder: "Enter age",
-                              unit: " years",
-                              onTap: () => _showNumberPicker(
-                                title: "Age",
-                                initialValue: _age ?? 28,
-                                min: 1,
-                                max: 150,
-                                unit: "years",
-                                onChanged: (value) {
-                                  setState(() {
-                                    _age = value;
-                                    _markAsChanged();
-                                  });
-                                },
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            _buildFormField(
-                              label: "Height",
-                              value: _height?.toString(),
-                              placeholder: "Enter height",
-                              unit: " cm",
-                              onTap: () => _showNumberPicker(
-                                title: "Height",
-                                initialValue: _height ?? 165,
-                                min: 50,
-                                max: 250,
-                                unit: "cm",
-                                onChanged: (value) {
-                                  setState(() {
-                                    _height = value;
-                                    _markAsChanged();
-                                  });
-                                },
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            _buildFormField(
-                              label: "Weight",
-                              value: _weight?.toString(),
-                              placeholder: "Enter weight",
-                              unit: " kg",
-                              onTap: () => _showNumberPicker(
-                                title: "Weight",
-                                initialValue: _weight ?? 60,
-                                min: 20,
-                                max: 300,
-                                unit: "kg",
-                                onChanged: (value) {
-                                  setState(() {
-                                    _weight = value;
-                                    _markAsChanged();
-                                  });
-                                },
+                                style: textTheme.bodySmall?.copyWith(color: colorScheme.error, fontWeight: FontWeight.w500),
                               ),
                             ),
                           ],
@@ -750,130 +634,190 @@ class _ProfilePageState extends State<ProfilePage> {
                       ),
                     ),
 
-                    const SizedBox(height: 24),
+                  // --- Personal Information Section ---
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          "Personal Information",
+                          style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 16),
+                        _buildFormField(
+                          label: "Gender",
+                          value: _gender,
+                          placeholder: "Select Gender",
+                          icon: Icons.person_outline_rounded,
+                          iconColor: Colors.blue.shade600,
+                          onTap: _showGenderPicker,
+                        ),
+                        const SizedBox(height: 12),
+                        _buildFormField(
+                          label: "Age",
+                          value: _age?.toString(),
+                          placeholder: "Enter Age",
+                          icon: Icons.cake_outlined,
+                          iconColor: Colors.orange.shade600,
+                          unit: " years",
+                          onTap: () => _showNumberPicker(
+                            title: "Age",
+                            initialValue: _age ?? 28,
+                            min: 1,
+                            max: 150,
+                            unit: "years",
+                            onChanged: (v) => setState(() { _age = v; _markAsChanged(); }),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        _buildFormField(
+                          label: "Height",
+                          value: _height?.toString(),
+                          placeholder: "Enter Height",
+                          icon: Icons.height_rounded,
+                          iconColor: Colors.green.shade600,
+                          unit: " cm",
+                          onTap: () => _showNumberPicker(
+                            title: "Height",
+                            initialValue: _height ?? 165,
+                            min: 50,
+                            max: 250,
+                            unit: "cm",
+                            onChanged: (v) => setState(() { _height = v; _markAsChanged(); }),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        _buildFormField(
+                          label: "Weight",
+                          value: _weight?.toString(),
+                          placeholder: "Enter Weight",
+                          icon: Icons.monitor_weight_outlined,
+                          iconColor: Colors.purple.shade600,
+                          unit: " kg",
+                          onTap: () => _showNumberPicker(
+                            title: "Weight",
+                            initialValue: _weight ?? 60,
+                            min: 20,
+                            max: 300,
+                            unit: "kg",
+                            onChanged: (v) => setState(() { _weight = v; _markAsChanged(); }),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
 
-                    // Save Button
-                    SizedBox(
-                      width: double.infinity,
+                  const SizedBox(height: 24),
+
+                  // Save Changes Button
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: ElevatedButton(
                         onPressed: _isSaving ? null : _saveProfile,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: colorScheme.primary.withOpacity(0.7),
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(180, 48),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          elevation: 0,
+                          side: BorderSide(color: colorScheme.primary.withOpacity(0.1)),
+                        ),
                         child: _isSaving
                             ? const SizedBox(
-                                height: 20,
-                                width: 20,
+                                height: 18,
+                                width: 18,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                      Colors.white),
+                                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                                 ),
                               )
-                            : const Text("Save Changes"),
+                            : Text(
+                                "Save Changes",
+                                style: textTheme.labelLarge?.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
                       ),
                     ),
+                  ),
 
-                    const SizedBox(height: 24),
+                  const SizedBox(height: 32),
 
-                    Card(
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              "Health Goals",
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 16),
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(
-                                "Set Goals",
-                                style: Theme.of(context).textTheme.bodyLarge,
-                              ),
-                              trailing: Icon(
-                                Icons.chevron_right,
-                                size: 20,
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant
-                                    .withOpacity(0.5),
-                              ),
-                              onTap: () {
-                                Navigator.pushNamed(context, '/set-goals');
-                              },
-                            ),
-                          ],
+                  // --- Additional Options ---
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          "Health & Tracking",
+                          style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
                         ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 16),
-
-                    // Data Sync Card
-                    Card(
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              "Data Sync",
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 16),
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(
-                                "Apple Health",
-                                style: Theme.of(context).textTheme.bodyLarge,
-                              ),
-                              trailing: Icon(
-                                Icons.chevron_right,
-                                size: 20,
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                              ),
-                              onTap: () {
-                                Navigator.pushNamed(context, "/applehealth");
-                              },
-                            ),
-                            const Divider(height: 1),
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(
-                                "Google Fit",
-                                style: Theme.of(context).textTheme.bodyLarge,
-                              ),
-                              trailing: Icon(
-                                Icons.chevron_right,
-                                size: 20,
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                              ),
-                              onTap: () {
-                                Navigator.pushNamed(context, "/googlefit");
-                              },
-                            ),
-                          ],
+                        const SizedBox(height: 12),
+                        _buildMenuTile(
+                          title: "Set Goals",
+                          subtitle: "Daily steps, calories & distance",
+                          icon: Icons.fitness_center_rounded,
+                          onTap: () => Navigator.pushNamed(context, '/set-goals'),
                         ),
-                      ),
+                        const SizedBox(height: 24),
+                        Text(
+                          "Data Sync",
+                          style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 12),
+                        _buildMenuTile(
+                          title: "Apple Health",
+                          icon: Icons.favorite_rounded,
+                          iconColor: Colors.red.shade400,
+                          onTap: () => Navigator.pushNamed(context, "/applehealth"),
+                        ),
+                        const SizedBox(height: 1),
+                        _buildMenuTile(
+                          title: "Google Fit",
+                          icon: Icons.fitbit_rounded,
+                          iconColor: Colors.blue.shade400,
+                          onTap: () => Navigator.pushNamed(context, "/googlefit"),
+                        ),
+                      ],
                     ),
+                  ),
 
-                    const SizedBox(height: 24),
-                  ],
-                ),
+                  const SizedBox(height: 48),
+                ],
               ),
+            ),
+    );
+  }
+
+  Widget _buildMenuTile({
+    required String title,
+    String? subtitle,
+    required IconData icon,
+    Color? iconColor,
+    required VoidCallback onTap,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return ListTile(
+      onTap: onTap,
+      contentPadding: EdgeInsets.zero,
+      leading: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: (iconColor ?? colorScheme.primary).withOpacity(0.1),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(icon, color: iconColor ?? colorScheme.primary, size: 20),
       ),
+      title: Text(
+        title,
+        style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
+      ),
+      subtitle: subtitle != null ? Text(subtitle, style: Theme.of(context).textTheme.bodySmall) : null,
+      trailing: Icon(Icons.chevron_right_rounded, color: colorScheme.onSurfaceVariant.withOpacity(0.5), size: 20),
     );
   }
 }

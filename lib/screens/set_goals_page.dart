@@ -86,15 +86,47 @@ class _SetGoalsPageState extends State<SetGoalsPage> {
           children: [
             _buildSectionHeader(context, "Exercise Mode"),
             const SizedBox(height: 8),
-            _buildTile(
-              context,
-              icon: Icons.play_arrow_rounded,
-              iconColor: Colors.indigo.shade600,
-              iconBgColor: Colors.indigo.withOpacity(0.1),
-              title: "Start Workout",
-              subtitle:
-                  "Auto-detects workouts like running, cycling, and swimming",
-              onTap: () {},
+            ValueListenableBuilder<bool>(
+              valueListenable: RingService.instance.isWorkoutActive,
+              builder: (context, isActive, _) {
+                return ValueListenableBuilder<int>(
+                  valueListenable: RingService.instance.currentWorkoutSeconds,
+                  builder: (context, seconds, _) {
+                    final minutes = seconds ~/ 60;
+                    final remainingSeconds = seconds % 60;
+                    final durationStr =
+                        "${minutes.toString().padLeft(2, '0')}:${remainingSeconds.toString().padLeft(2, '0')}";
+
+                    return _buildTile(
+                      context,
+                      icon: isActive
+                          ? Icons.stop_circle_rounded
+                          : Icons.play_arrow_rounded,
+                      iconColor: isActive ? Colors.red.shade600 : Colors.indigo.shade600,
+                      iconBgColor: isActive
+                          ? Colors.red.withOpacity(0.1)
+                          : Colors.indigo.withOpacity(0.1),
+                      title: isActive ? "Workout Active" : "Start Workout",
+                      subtitle: isActive
+                          ? "Duration: $durationStr"
+                          : "Auto-detects workouts like running and cycling",
+                      onTap: () {
+                        if (isActive) {
+                          RingService.instance.stopWorkout();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text("Workout stopped! Results saved.")),
+                          );
+                        } else {
+                          RingService.instance.startWorkout();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text("Workout started!")),
+                          );
+                        }
+                      },
+                    );
+                  },
+                );
+              },
             ),
             const SizedBox(height: 24),
             _buildSectionHeader(context, "Set Fitness Goals"),

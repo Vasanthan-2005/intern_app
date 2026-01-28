@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart'; // 👈 Added for persistence
 import 'package:flutter/foundation.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'auth_service.dart';
+import 'api_service.dart';
 import 'step_detector.dart';
 import '../utils/calorie_calculator.dart';
 import 'device_service.dart';
@@ -15,6 +17,8 @@ class RingService {
       _saveLocalDailySteps(steps.value);
       debugPrint("👟 Step Detected! Total: ${steps.value}");
     });
+    
+    _initializeDailyStats(); // Load or reset stats for the day
     loadGoals(); // Load initial goals
     
     // Auto-sync user health stats from profile
@@ -31,6 +35,7 @@ class RingService {
       );
     }
   }
+
   static final RingService instance = RingService._privateConstructor();
 
   late final StepDetector _stepDetector;
@@ -66,6 +71,12 @@ class RingService {
   final ValueNotifier<double> distanceGoal = ValueNotifier(5.0); // in km
   final ValueNotifier<int> calorieGoal = ValueNotifier(500); // in kcal
   final ValueNotifier<int> durationGoal = ValueNotifier(30); // in minutes
+
+  // 👇 Workout Session Tracking
+  final ValueNotifier<bool> isWorkoutActive = ValueNotifier(false);
+  final ValueNotifier<int> currentWorkoutSeconds = ValueNotifier(0);
+  final ValueNotifier<String?> currentWorkoutId = ValueNotifier(null);
+  Timer? _workoutTimer;
 
   // User stats for calorie calculation (defaults)
   int _userWeight = 70;
@@ -475,51 +486,44 @@ class RingService {
     }
   }
 
-  // --- Daily Steps Logic ---
+  // --- Daily Stats Logic ---
 
-  Future<void> loadDailySteps() async {
-    final prefs = await SharedPreferences.getInstance();
-    final today = DateTime.now().toIso8601String().split('T')[0];
-    final lastDate = prefs.getString('last_step_date') ?? '';
+  Future<void> _initializeDailyStats() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final today = DateTime.now().toIso8601String().split('T')[0];
+      final lastDate = prefs.getString('last_reset_date') ?? '';
 
-    if (today != lastDate) {
-      steps.value = 0;
-      await prefs.setString('last_step_date', today);
-      await prefs.setInt('daily_steps_accumulated', 0);
-      
-      // Reset Sleep data on new day
-      sleepScore.value = 0;
-      timeInBed.value = 0;
-      wakeCount.value = 0;
-      wakeDuration.value = 0;
-      sleepLatency.value = 0;
-      totalSleep.value = 0;
-      await prefs.setInt('sleep_score', 0);
-      await prefs.setInt('time_in_bed', 0);
-      await prefs.setInt('wake_count', 0);
-      await prefs.setInt('wake_duration', 0);
-      await prefs.setInt('sleep_latency', 0);
-      await prefs.setInt('total_sleep', 0);
-    } else {
-      steps.value = prefs.getInt('daily_steps_accumulated') ?? 0;
-      
-      // Load stored sleep data
-      sleepScore.value = prefs.getInt('sleep_score') ?? 0;
-      timeInBed.value = prefs.getInt('time_in_bed') ?? 0;
-      wakeCount.value = prefs.getInt('wake_count') ?? 0;
-      wakeDuration.value = prefs.getInt('wake_duration') ?? 0;
-      sleepLatency.value = prefs.getInt('sleep_latency') ?? 0;
-      totalSleep.value = prefs.getInt('total_sleep') ?? 0;
-      debugPrint("📦 Restored Sleep Score: ${sleepScore.value}");
+      if (lastDate.isNotEmpty && lastDate != today) {
+        debugPrint("📅 New day detected ($today). Resetting daily stats...");
+        await _performDailyReset(lastDate);
+      } else {
+        if (lastDate.isEmpty) {
+          await prefs.setString('last_reset_date', today);
+        }
+        // Load stored data for the current day
+        steps.value = prefs.getInt('daily_steps_accumulated') ?? 0;
+        duration.value = prefs.getInt('daily_duration_accumulated') ?? 0;
+        sleepScore.value = prefs.getInt('sleep_score') ?? 0;
+        timeInBed.value = prefs.getInt('time_in_bed') ?? 0;
+        wakeCount.value = prefs.getInt('wake_count') ?? 0;
+        wakeDuration.value = prefs.getInt('wake_duration') ?? 0;
+        sleepLatency.value = prefs.getInt('sleep_latency') ?? 0;
+        totalSleep.value = prefs.getInt('total_sleep') ?? 0;
+        
+        // Recalculate derived metrics
+        calories.value = CalorieCalculator.calculateCalories(
+          steps: steps.value,
+          weightKg: _userWeight,
+          heightCm: _userHeight,
+        );
+        distance.value = _calculateDistance(steps.value, _userHeight);
+        
+        debugPrint("📊 Daily stats restored: Steps:${steps.value}, Dur:${duration.value}, Cal:${calories.value.toStringAsFixed(1)}");
+      }
+    } catch (e) {
+      debugPrint("Error initializing daily stats: $e");
     }
-
-    // Recalculate calories and distance after loading steps to avoid reset to 0
-    calories.value = CalorieCalculator.calculateCalories(
-      steps: steps.value,
-      weightKg: _userWeight,
-      heightCm: _userHeight,
-    );
-    distance.value = _calculateDistance(steps.value, _userHeight);
   }
 
   Future<void> _saveSleepData(String key, int value) async {
@@ -600,22 +604,11 @@ class RingService {
   Future<void> _handleRingSteps(int ringValue) async {
     if (ringValue == 0) return; // Ignore zero values if sent as heartbeat
 
-    final prefs = await SharedPreferences.getInstance();
-    final today = DateTime.now().toIso8601String().split('T')[0];
-    final lastDate = prefs.getString('last_step_date') ?? '';
-
-    // Date change reset
-    if (today != lastDate) {
-      steps.value = 0;
-      await prefs.setString('last_step_date', today);
-      await prefs.setInt('daily_steps_accumulated', 0);
-    }
-
     // Purely additive logic: total = prev + current
     steps.value += ringValue;
     debugPrint("👟 Cumulative Steps: ${steps.value} (Added +$ringValue)");
 
-    await prefs.setInt('daily_steps_accumulated', steps.value);
+    await _saveLocalDailySteps(steps.value);
 
     // Update calories and distance
     calories.value = CalorieCalculator.calculateCalories(
@@ -629,5 +622,125 @@ class RingService {
   Future<void> _saveLocalDailySteps(int count) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('daily_steps_accumulated', count);
+    // Also check reset here in case app stays open across midnight
+    _checkDailyReset();
+  }
+
+  // --- Daily Reset & History Logic ---
+
+  Future<void> _checkDailyReset() async {
+    final prefs = await SharedPreferences.getInstance();
+    final today = DateTime.now().toIso8601String().split('T')[0];
+    final lastReset = prefs.getString('last_reset_date') ?? '';
+
+    if (lastReset.isNotEmpty && lastReset != today) {
+      debugPrint("📅 New day detected ($today). Performing daily reset...");
+      await _performDailyReset(lastReset);
+    } else if (lastReset.isEmpty) {
+      await prefs.setString('last_reset_date', today);
+    }
+  }
+
+  Future<void> _performDailyReset(String lastDate) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      
+      // 1. Collect final stats for the finished day
+      final dailySummary = {
+        'date': lastDate,
+        'steps': steps.value,
+        'calories': calories.value,
+        'distance': distance.value,
+        'duration': duration.value,
+        'sleep_score': sleepScore.value,
+        'total_sleep': totalSleep.value,
+      };
+
+      // 2. Save to local history list
+      List<String> history = prefs.getStringList('history_logs') ?? [];
+      history.add(jsonEncode(dailySummary));
+      await prefs.setStringList('history_logs', history);
+
+      // 3. Sync to backend via ApiService
+      try {
+        await ApiService.instance.syncActivity([dailySummary]);
+        debugPrint("☁️ Daily stats synced to backend for $lastDate");
+      } catch (e) {
+        debugPrint("⚠️ Backend sync failed during reset: $e. Data saved locally.");
+      }
+
+      // 4. Reset live metrics
+      steps.value = 0;
+      calories.value = 0.0;
+      distance.value = 0.0;
+      duration.value = 0;
+      // Sleep metrics reset
+      sleepScore.value = 0;
+      totalSleep.value = 0;
+      timeInBed.value = 0;
+      wakeCount.value = 0;
+      wakeDuration.value = 0;
+      sleepLatency.value = 0;
+
+      // 5. Clear accumulated values in prefs
+      await prefs.setInt('daily_steps_accumulated', 0);
+      await prefs.setInt('daily_duration_accumulated', 0);
+      await prefs.setInt('sleep_score', 0);
+      await prefs.setInt('total_sleep', 0);
+      await prefs.setInt('time_in_bed', 0);
+      await prefs.setInt('wake_count', 0);
+      await prefs.setInt('wake_duration', 0);
+      await prefs.setInt('sleep_latency', 0);
+      
+      // 6. Update last reset date to today
+      final today = DateTime.now().toIso8601String().split('T')[0];
+      await prefs.setString('last_reset_date', today);
+      
+      debugPrint("✅ Daily reset complete for $today");
+    } catch (e) {
+      debugPrint("❌ Error during daily reset: $e");
+    }
+  }
+
+  // --- Workout Control ---
+
+  void startWorkout() {
+    if (isWorkoutActive.value) return;
+
+    isWorkoutActive.value = true;
+    currentWorkoutSeconds.value = 0;
+    // currentWorkoutId.value = const Uuid().v4(); // Re-add if Uuid is in pubspec
+    currentWorkoutId.value = DateTime.now().millisecondsSinceEpoch.toString(); 
+
+    _workoutTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      currentWorkoutSeconds.value++;
+      
+      // Every minute, increment the total daily duration
+      if (currentWorkoutSeconds.value % 60 == 0) {
+        duration.value++;
+        _saveDurationToPrefs();
+      }
+    });
+
+    debugPrint("🏃 Workout Started: ${currentWorkoutId.value}");
+  }
+
+  void stopWorkout() {
+    if (!isWorkoutActive.value) return;
+
+    _workoutTimer?.cancel();
+    _workoutTimer = null;
+    isWorkoutActive.value = false;
+    
+    debugPrint("🛑 Workout Stopped. Final session time: ${currentWorkoutSeconds.value}s");
+    
+    // Reset session timer for next time
+    currentWorkoutSeconds.value = 0;
+    currentWorkoutId.value = null;
+  }
+
+  Future<void> _saveDurationToPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('daily_duration_accumulated', duration.value);
   }
 }
