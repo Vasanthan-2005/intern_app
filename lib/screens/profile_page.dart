@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:io';
 import '../services/auth_service.dart';
+import '../widgets/custom_snackbar.dart';
 
 class ProfilePage extends StatefulWidget {
   final VoidCallback? onNavigateToHome;
@@ -137,12 +138,11 @@ class _ProfilePageState extends State<ProfilePage> {
               await AuthService.instance.me();
         }
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Profile updated successfully'),
-            duration: Duration(seconds: 2),
-            backgroundColor: Colors.green,
-          ),
+        CustomSnackbar.show(
+          context,
+          'Profile updated successfully',
+          duration: const Duration(seconds: 2),
+          backgroundColor: Colors.green,
         );
       }
     } catch (e) {
@@ -247,11 +247,10 @@ class _ProfilePageState extends State<ProfilePage> {
           _hasUnsavedChanges = true; // Mark as changed so user can save
         });
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Profile picture uploaded successfully'),
-            duration: Duration(seconds: 2),
-          ),
+        CustomSnackbar.show(
+          context,
+          'Profile picture uploaded successfully',
+          duration: const Duration(seconds: 2),
         );
       }
     } catch (e) {

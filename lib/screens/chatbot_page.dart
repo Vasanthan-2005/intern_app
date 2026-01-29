@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/chatbot_service.dart';
+import '../widgets/custom_snackbar.dart';
 
 class ChatbotPage extends StatefulWidget {
   const ChatbotPage({super.key});
@@ -26,11 +27,10 @@ class _ChatbotPageState extends State<ChatbotPage> {
       _chatbot.initialize();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Initialization error: $e'),
-            backgroundColor: Colors.red,
-          ),
+        CustomSnackbar.show(
+          context,
+          'Initialization error: $e',
+          backgroundColor: Colors.red,
         );
       }
     }
@@ -48,11 +48,10 @@ class _ChatbotPageState extends State<ChatbotPage> {
       _scrollToBottom();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: $e'),
-            backgroundColor: Colors.red,
-          ),
+        CustomSnackbar.show(
+          context,
+          'Error: $e',
+          backgroundColor: Colors.red,
         );
       }
     } finally {
@@ -101,11 +100,10 @@ class _ChatbotPageState extends State<ChatbotPage> {
             onPressed: () {
               _chatbot.clearHistory();
               setState(() {});
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Chat history cleared'),
-                  duration: Duration(seconds: 1),
-                ),
+              CustomSnackbar.show(
+                context,
+                'Chat history cleared',
+                duration: const Duration(seconds: 1),
               );
             },
             tooltip: 'Clear chat',

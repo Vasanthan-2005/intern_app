@@ -10,6 +10,7 @@ import '../services/firmware_update_service.dart';
 import '../services/ring_service.dart';
 import '../services/theme_service.dart';
 import '../services/device_service.dart';
+import '../widgets/custom_snackbar.dart';
 
 class SettingsPage extends StatefulWidget {
   final BluetoothDevice? device;
@@ -74,9 +75,7 @@ class _SettingsPageState extends State<SettingsPage> {
     // If no device passed, try to use RingService's current connection if possible,
     // but the API doesn't expose it publically yet. We might need to passed it from ProfilePage.
     if (_targetDevice == null) {
-       ScaffoldMessenger.of(context).showSnackBar(
-         const SnackBar(content: Text("No device connected for update")),
-       );
+       CustomSnackbar.show(context, "No device connected for update");
        return;
     }
 
@@ -103,29 +102,25 @@ class _SettingsPageState extends State<SettingsPage> {
           );
           
           if (context.mounted) {
-             ScaffoldMessenger.of(context).showSnackBar(
-               const SnackBar(
-                 content: Text("Firmware Update Successful"),
-                 backgroundColor: Colors.green,
-               ),
+             CustomSnackbar.show(
+               context,
+               "Firmware Update Successful",
+               backgroundColor: Colors.green,
              );
           }
         } catch (e) {
              debugPrint("OTA Error in callback: $e");
              if (context.mounted) {
-               ScaffoldMessenger.of(context).showSnackBar(
-                 SnackBar(
-                   content: Text("Update Failed: $e"),
-                   backgroundColor: Colors.red,
-                 ),
+               CustomSnackbar.show(
+                 context,
+                 "Update Failed: $e",
+                 backgroundColor: Colors.red,
                );
              }
         }
       }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("File pick error: $e")),
-      );
+      CustomSnackbar.show(context, "File pick error: $e");
     }
   }
 
@@ -149,10 +144,10 @@ class _SettingsPageState extends State<SettingsPage> {
           _updateAvailable = result['update_available'] == true;
           _latestFirmwareInfo = result;
           if (!_updateAvailable) {
-             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Firmware is up to date")));
+             CustomSnackbar.show(context, "Firmware is up to date");
           }
         } else {
-           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Failed to check for updates")));
+           CustomSnackbar.show(context, "Failed to check for updates");
         }
       });
     }
@@ -176,9 +171,9 @@ class _SettingsPageState extends State<SettingsPage> {
         _isDownloading = false;
         if (file != null) {
           _downloadedFirmwareFile = file;
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Download Complete. Ready to Install.")));
+          CustomSnackbar.show(context, "Download Complete. Ready to Install.");
         } else {
-           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Download Failed")));
+           CustomSnackbar.show(context, "Download Failed");
         }
       });
     }
@@ -209,7 +204,7 @@ class _SettingsPageState extends State<SettingsPage> {
              throw Exception("Found .bin entry is not a file");
            }
         } catch (e) {
-           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Unzip failed: $e")));
+           CustomSnackbar.show(context, "Unzip failed: $e");
            return;
         }
     } else {
@@ -226,11 +221,10 @@ class _SettingsPageState extends State<SettingsPage> {
       );
       
       if (context.mounted) {
-         ScaffoldMessenger.of(context).showSnackBar(
-           const SnackBar(
-             content: Text("Firmware Update Successful"),
-             backgroundColor: Colors.green,
-           ),
+         CustomSnackbar.show(
+           context,
+           "Firmware Update Successful",
+           backgroundColor: Colors.green,
          );
          // Reset state after success
          setState(() {
@@ -258,11 +252,10 @@ class _SettingsPageState extends State<SettingsPage> {
     } catch (e) {
          debugPrint("OTA Error: $e");
          if (context.mounted) {
-           ScaffoldMessenger.of(context).showSnackBar(
-             SnackBar(
-               content: Text("Update Failed: $e"),
-               backgroundColor: Colors.red,
-             ),
+           CustomSnackbar.show(
+             context,
+             "Update Failed: $e",
+             backgroundColor: Colors.red,
            );
          }
     }

@@ -27,6 +27,7 @@ class _ActivityPageState extends State<ActivityPage> {
     setState(() => _isLoading = true);
     try {
       String period = _selectedPeriodIndex == 0 ? "week" : "month";
+      List<Map<String, dynamic>> rawData = [];
 
       // 1. Try fetching from Backend API
       final apiData = await ApiService.instance.getActivityStats(
@@ -35,14 +36,16 @@ class _ActivityPageState extends State<ActivityPage> {
       );
 
       if (apiData.isNotEmpty) {
-        final transformed = apiData.map((e) {
+        rawData = apiData.map((e) {
           final map = Map<String, dynamic>.from(e as Map);
           if (map['label'] == null && map['date'] != null) {
             try {
               final date = DateTime.parse(map['date'].toString());
               if (period == "week") {
+                 // For week view, use Day Name (Mon, Tue...)
                 map['label'] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][date.weekday - 1];
               } else {
+                // For month view (raw daily), use date
                 map['label'] = "${date.day}/${date.month}";
               }
             } catch (_) {
@@ -51,28 +54,96 @@ class _ActivityPageState extends State<ActivityPage> {
           }
           return map;
         }).toList();
-
-        setState(() {
-          _chartData = transformed;
-        });
       } else {
         // 2. If API empty, use Local RingService History
-        final localData = await RingService.instance.getActivityGraphData(period);
+        rawData = await RingService.instance.getActivityGraphData(period);
+      }
+
+      // 3. Aggregate if Month view
+      if (_selectedPeriodIndex == 1) {
         setState(() {
-          _chartData = localData;
+          _chartData = _aggregateDataByWeek(rawData);
+        });
+      } else {
+        setState(() {
+          _chartData = rawData;
         });
       }
+
     } catch (e) {
       debugPrint("Error fetching graph data: $e");
       // Fallback to local data on error
       final period = _selectedPeriodIndex == 0 ? "week" : "month";
-      final localData = await RingService.instance.getActivityGraphData(period);
+      List<Map<String, dynamic>> localData = await RingService.instance.getActivityGraphData(period);
+      
+      if (_selectedPeriodIndex == 1) { 
+         localData = _aggregateDataByWeek(localData);
+      }
+
       setState(() {
         _chartData = localData;
       });
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  List<Map<String, dynamic>> _aggregateDataByWeek(List<Map<String, dynamic>> dailyData) {
+    if (dailyData.isEmpty) return [];
+
+    List<Map<String, dynamic>> weeklyData = [];
+    
+    // Group into chunks of 7 days (or logical weeks)
+    // Assuming dailyData is sorted by date ascending
+    int i = 0;
+    while (i < dailyData.length) {
+      int end = (i + 7 < dailyData.length) ? i + 7 : dailyData.length;
+      List<Map<String, dynamic>> chunk = dailyData.sublist(i, end);
+      
+      double totalSteps = 0;
+      double totalCalories = 0;
+      String startDateLabel = "";
+      String endDateLabel = "";
+
+      if (chunk.isNotEmpty) {
+         // Get label from first and last
+         // Try to extract date from label if it was set as D/M, or just use index logic
+         // Preferably we use the 'date' field if available
+         
+         // Sum values
+         for (var d in chunk) {
+           totalSteps += (d["steps"] ?? d["value"] ?? 0) as num;
+           totalCalories += (d["calories"] ?? 0) as num;
+         }
+
+         // Create label "D/M - D/M"
+         var start = chunk.first;
+         var last = chunk.last;
+         
+         String getLabel(Map<String, dynamic> d) {
+             if (d['date'] != null) {
+                try {
+                   final dt = DateTime.parse(d['date'].toString());
+                   return "${dt.day}/${dt.month}";
+                } catch(_) {}
+             }
+             return d['label'] ?? "";
+         }
+
+         startDateLabel = getLabel(start);
+         endDateLabel = getLabel(last);
+      }
+
+      weeklyData.add({
+        "label": "$startDateLabel - $endDateLabel",
+        "steps": totalSteps,
+        "calories": totalCalories,
+        "value": totalSteps, // for compatibility
+      });
+
+      i += 7;
+    }
+    return weeklyData;
   }
 
 

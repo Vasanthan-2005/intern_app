@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import '../services/auth_service.dart';
+import '../services/auth_service.dart';
 import '../services/ring_service.dart';
+import '../widgets/custom_snackbar.dart';
 
 class HomePage extends StatefulWidget {
   final BluetoothDevice device;
@@ -684,12 +686,10 @@ class _HomePageState extends State<HomePage> {
   Future<void> _disconnectDevice() async {
     // Check if device is connected
     if (RingService.instance.device == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text("No device connected"),
-          backgroundColor: Colors.orange,
-          behavior: SnackBarBehavior.floating,
-        ),
+      CustomSnackbar.show(
+        context,
+        "No device connected",
+        backgroundColor: Colors.orange,
       );
       return;
     }
@@ -739,12 +739,10 @@ class _HomePageState extends State<HomePage> {
       debugPrint("❌ Disconnect error: $e");
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text("Failed to disconnect: $e"),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-          ),
+        CustomSnackbar.show(
+          context,
+          "Failed to disconnect: $e",
+          backgroundColor: Colors.red,
         );
       }
     }

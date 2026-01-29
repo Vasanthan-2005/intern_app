@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/ring_service.dart';
+import '../widgets/custom_snackbar.dart';
 
 class SetGoalsPage extends StatefulWidget {
   const SetGoalsPage({super.key});
@@ -113,14 +114,10 @@ class _SetGoalsPageState extends State<SetGoalsPage> {
                       onTap: () {
                         if (isActive) {
                           RingService.instance.stopWorkout();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text("Workout stopped! Results saved.")),
-                          );
+                          CustomSnackbar.show(context, "Workout stopped! Results saved.");
                         } else {
                           RingService.instance.startWorkout();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text("Workout started!")),
-                          );
+                          CustomSnackbar.show(context, "Workout started!");
                         }
                       },
                     );
@@ -148,10 +145,7 @@ class _SetGoalsPageState extends State<SetGoalsPage> {
                     goal.toDouble(),
                     (newGoal) {
                       RingService.instance.updateStepGoal(newGoal.toInt());
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                            content: Text("Steps goal updated to ${newGoal.toInt()}")),
-                      );
+                      CustomSnackbar.show(context, "Steps goal updated to ${newGoal.toInt()}");
                     },
                   ),
                 );
@@ -174,10 +168,7 @@ class _SetGoalsPageState extends State<SetGoalsPage> {
                     goal,
                     (newGoal) {
                       RingService.instance.updateDistanceGoal(newGoal);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                            content: Text("Distance goal updated to $newGoal km")),
-                      );
+                      CustomSnackbar.show(context, "Distance goal updated to $newGoal km");
                     },
                     isDecimal: true,
                   ),
@@ -201,10 +192,7 @@ class _SetGoalsPageState extends State<SetGoalsPage> {
                     goal.toDouble(),
                     (newGoal) {
                       RingService.instance.updateCalorieGoal(newGoal.toInt());
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                            content: Text("Calories goal updated to ${newGoal.toInt()} kcal")),
-                      );
+                      CustomSnackbar.show(context, "Calories goal updated to ${newGoal.toInt()} kcal");
                     },
                   ),
                 );
@@ -227,10 +215,7 @@ class _SetGoalsPageState extends State<SetGoalsPage> {
                     goal.toDouble(),
                     (newGoal) {
                       RingService.instance.updateDurationGoal(newGoal.toInt());
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                            content: Text("Workout Duration goal updated to ${newGoal.toInt()} min")),
-                      );
+                      CustomSnackbar.show(context, "Workout Duration goal updated to ${newGoal.toInt()} min");
                     },
                   ),
                 );
