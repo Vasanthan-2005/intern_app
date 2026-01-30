@@ -45,5 +45,19 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	
+	<!-- Bluetooth Permissions -->
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>DePixel needs Bluetooth to connect to your smart ring and sync health data.</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>DePixel uses Bluetooth to communicate with your wearable device.</string>
+	
+	<!-- Camera and Photo Library Permissions -->
+	<key>NSCameraUsageDescription</key>
+	<string>DePixel needs camera access to update your profile picture.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>DePixel needs photo access to select a profile picture.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>DePixel needs permission to save photos to your library.</string>
 </dict>
 </plist>
